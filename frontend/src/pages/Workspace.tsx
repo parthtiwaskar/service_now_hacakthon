@@ -111,13 +111,13 @@ function Home({ session, busy, onSend }: { session: Session; busy: boolean; onSe
         </section>
 
         <section className="card">
-          <h2 className="eyebrow mb-3">How every task runs</h2>
+          <h2 className="eyebrow mb-3">Your agent team</h2>
           <ol className="grid gap-3 text-sm sm:grid-cols-4">
             {[
-              ["Understand", "Works out what you need and asks only for what is missing"],
-              ["Check policy", "Searches institute documents and cites them"],
-              ["Act", "Submits allowed requests, never approvals"],
-              ["Track", "Gives a reference you can follow"],
+              ["Coordinator", "Works out what you need and hands it to one topic agent"],
+              ["Topic agent", "Reads only its own institute documents and cites them"],
+              ["Checker", "Drops anything those documents do not support"],
+              ["Action desk", "Submits only what is allowed, never approvals"],
             ].map(([title, text], i) => (
               <li key={title}>
                 <span className="mb-1 grid size-7 place-items-center rounded-full bg-ink text-xs font-bold text-white">{i + 1}</span>

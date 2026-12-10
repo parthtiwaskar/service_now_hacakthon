@@ -14,7 +14,7 @@ All data, campus systems, departments and inboxes are **synthetic**. A submitted
 1. **The model handles language. Code holds authority.** Permissions, routing, recipients, reference numbers, statuses and preconditions are decided by backend code.
 2. **No evidence, no claim.** Policy statements need a verified citation. Otherwise the assistant says what it cannot answer.
 3. **Action results are templated.** Text about what was submitted or sent is built from the tool result, never written by the model.
-4. **One orchestrator, restricted tools.** No free-roaming agents and no arbitrary API access.
+4. **A coordinated agent team, restricted tools.** A coordinator routes to one topic agent, a checker verifies its answer and code decides every action. No free-roaming agents and no arbitrary API access.
 5. **Mock first.** Every external service sits behind an adapter with a local implementation.
 
 ## 3. System context
@@ -24,7 +24,7 @@ flowchart LR
     S["Student browser<br/>React + TypeScript + Tailwind<br/>(Vercel)"]
     subgraph R["FastAPI backend (Render)"]
         API["REST API<br/>session + validation"]
-        ORC["LangGraph orchestrator"]
+        ORC["LangGraph coordinator, topic agents and checker"]
         TOOLS["Allowlisted tools<br/>+ policy gate"]
         API --> ORC --> TOOLS
     end
@@ -53,7 +53,7 @@ The browser talks only to FastAPI. It holds no service credentials and never con
 |---|---|---|
 | React app | Landing page, chat, summary card, citations, result card, request tracker, simulated labels | Show logs, prompts or raw model output |
 | FastAPI | Demo session, input validation, ownership checks, API contract | Trust a `student_id` sent by the client |
-| LangGraph orchestrator | Typed state, routing, bounded retries, audit trail | Call anything outside its adapters and tools |
+| LangGraph agent team | Typed state, routing, per-topic agents, checking, bounded retries, audit trail | Call anything outside its adapters and tools |
 | Tool layer | Validate arguments, check preconditions, enforce idempotency | Accept recipients or references from the model |
 | Retrieval | Dense and sparse search, fusion, graph expansion, rerank | Index student records or medical documents |
 | Postgres | System of record for requests and statuses | Store diagnoses or raw medical text |

@@ -28,7 +28,7 @@ export default function AgentPanel({ response, busy }: { response: TurnResponse 
           <Icon name="sparkle" />
         </span>
         <div>
-          <p className="eyebrow">Agent</p>
+          <p className="eyebrow">{response?.agent ?? "Coordinator"}</p>
           <p className="font-bold" aria-live="polite">
             {agentState(response, busy)}
           </p>
@@ -45,6 +45,8 @@ export default function AgentPanel({ response, busy }: { response: TurnResponse 
                 {mark.icon && <Icon name={mark.icon} className="size-3.5" />}
               </span>
               <div className="min-w-0">
+                {/* name the agent where the work changes hands */}
+                {step.agent !== all[i - 1]?.agent && <p className="text-[11px] font-bold tracking-wide text-brand-600 uppercase">{step.agent}</p>}
                 <p className={`text-sm font-semibold ${step.status === "pending" || step.status === "skipped" ? "text-muted" : ""}`}>
                   {step.label}
                   <span className="sr-only">: {mark.word}</span>

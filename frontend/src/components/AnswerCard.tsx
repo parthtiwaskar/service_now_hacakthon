@@ -107,7 +107,7 @@ export default function AnswerCard({ response }: { response: TurnResponse }) {
     <div className="space-y-3">
       {reply.blocks.length > 0 && (
         <article className="card space-y-3 text-[15px] leading-relaxed">
-          {citations.length > 0 && <p className="eyebrow">What the agent found</p>}
+          {citations.length > 0 && <p className="eyebrow">What the {response.agent ?? "agent"} found</p>}
           {reply.blocks.map((block, i) => (
             <BlockView key={i} block={block} citations={citations} />
           ))}

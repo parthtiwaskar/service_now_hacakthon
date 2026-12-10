@@ -111,7 +111,7 @@ def test_unsupported_question_stops_safely(student, app):
     response = student.say("Is there a sibling discount on fees?")
     assert "could not find approved guidance" in reply_text(response)
     assert response["result"] is None and requests_of(student) == []
-    steps = [e["step"] for e in app.state.services.store.audit_trail(student.cid)]
+    steps = [e["step"].split("/")[-1] for e in app.state.services.store.audit_trail(student.cid)]
     assert steps.count("rewrite_query") == 1
 
 

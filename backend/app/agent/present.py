@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import domain
+from .team import ACTION_DESK, CHECKER, COORDINATOR, agent_name
 
 RESULTS = {
     "troubleshooting_completed": ("Troubleshooting completed", "You told us the connection works now, so no request was created."),
@@ -67,15 +68,18 @@ def summary(state: dict) -> dict | None:
 def progress(state: dict) -> list[dict]:
     """What the agent actually did on this task, in student language. Derived only from workflow state."""
 
-    def step(key: str, label: str, status: str, detail: str = "") -> dict:
-        return {"key": key, "label": label, "status": status, "detail": detail}
-
     category, stop = state.get("category"), state.get("stop_reason")
+    owners = {"read": COORDINATOR, "details": agent_name(category), "search": agent_name(category), "check": CHECKER,
+              "act": ACTION_DESK, "email": ACTION_DESK}
+
+    def step(key: str, label: str, status: str, detail: str = "") -> dict:
+        return {"key": key, "label": label, "status": status, "detail": detail, "agent": owners[key]}
+
     if stop == "urgent":
         return [step("read", "Read your request", "done", "This may be urgent"),
                 step("act", "Take action", "stopped", "Nothing was done. Get help from a person now")]
     if category not in domain.CATEGORY_LABELS:
-        return [step("read", "Read your request", "done", "Outside campus support"),
+        return [step("read", "Read your request", "done", "No agent handles this"),
                 step("act", "Take action", "skipped", "No action taken")]
 
     flags, slots = state.get("flags", {}), state.get("slots", {})
@@ -84,7 +88,7 @@ def progress(state: dict) -> list[dict]:
     prompt = state.get("prompt", {}).get("type", "none")
     citations = state.get("citations", [])
     steps = [step("read", "Read your request", "done",
-                  f"{domain.CATEGORY_LABELS[category]} · {'a question' if asked else 'a task'}")]
+                  f"Chose the {agent_name(category)} · {'a question' if asked else 'a task'}")]
 
     # a side question does not complete or cancel the task that is still waiting for the student
     if asked and prompt not in ("fix_feedback", "leave_form"):
@@ -109,9 +113,9 @@ def progress(state: dict) -> list[dict]:
         if stop == "unverified":
             steps.append(step("check", "Check the answer", "stopped", "Could not confirm it"))
         else:
-            checked = bool(state.get("answer"))
-            steps.append(step("check", "Check the answer", "done" if checked else "pending",
-                              "Matched against its sources" if checked else ""))
+            checked, removed = bool(state.get("answer")), state.get("removed_claims", 0)
+            passed = f"Removed {removed} unsupported line{'s' * (removed != 1)}" if removed else "Matched against its sources"
+            steps.append(step("check", "Check the answer", "done" if checked else "pending", passed if checked else ""))
 
     if result:
         action = step("act", "Take action", "done", result_card(result)["headline"])
@@ -152,6 +156,7 @@ def response(state: dict) -> dict:
         "reply": {"blocks": blocks},
         "summary": None if urgent else summary(state),
         "progress": progress(state),
+        "agent": COORDINATOR if urgent else agent_name(state.get("category")),
         "citations": [c for c in state.get("citations", []) if c["id"] in used],
         "prompt": state.get("prompt", {"type": "none"}),
         "result": result_card(state.get("action_result")),

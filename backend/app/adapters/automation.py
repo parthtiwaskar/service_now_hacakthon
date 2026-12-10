@@ -30,7 +30,7 @@ class MockAutomation:
 
 
 class N8nAutomation:
-    def __init__(self, base_url: str, secret: str, timeout: float = 15.0, retries: int = 2,
+    def __init__(self, base_url: str, secret: str, timeout: float = 30.0, retries: int = 2,
                  client: httpx.Client | None = None, backoff: float = 0.5):
         self.base_url = base_url.rstrip("/")
         self.secret = secret

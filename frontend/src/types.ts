@@ -47,6 +47,7 @@ export type Step = {
   label: string;
   status: "done" | "waiting" | "pending" | "optional" | "skipped" | "stopped";
   detail: string;
+  agent: string;
 };
 
 export type TurnResponse = {
@@ -56,6 +57,7 @@ export type TurnResponse = {
   prompt: Prompt;
   result: Result | null;
   progress: Step[];
+  agent: string;
 };
 
 export type RequestSummary = {

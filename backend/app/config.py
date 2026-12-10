@@ -57,7 +57,7 @@ class Settings(BaseSettings):
 
     n8n_base_url: str = ""
     n8n_webhook_secret: str = ""
-    n8n_timeout: float = 15.0
+    n8n_timeout: float = 30.0
     email_recipient_override: str = ""
     allowed_email_domains: str = "demo.example,students.demo.example"
 

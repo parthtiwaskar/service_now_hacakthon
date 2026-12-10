@@ -1,6 +1,6 @@
 # Aurelia Student Support (hackathon demo)
 
-A student-facing support and triage agent for a **fictional** institute. A student types a question or a problem. The assistant answers from synthetic policies with citations, or asks for what is missing, takes an allowed demo action, emails through n8n and shows a trackable result. The interface is an agent workspace rather than a chat: each request is a task with its steps shown beside it, a tracker and a policy library. It works on desktops and phones.
+A student-facing support and triage agent for a **fictional** institute. A student types a question or a problem. The assistant answers from synthetic policies with citations, or asks for what is missing, takes an allowed demo action, emails through n8n and shows a trackable result. The interface is an agent workspace rather than a chat: each request is a task handled by a coordinator, one topic agent, a checker and an action desk, with their steps shown beside it, a tracker and a policy library. It works on desktops and phones.
 
 **Everything is synthetic.** A submitted demo request is not a resolved issue, and nothing here approves anything.
 
@@ -14,9 +14,9 @@ A student-facing support and triage agent for a **fictional** institute. A stude
 |---|---|
 | Mock mode: backend and UI | Tested (automated tests and in a browser, including a phone-sized screen) |
 | Supabase store | Tested against a local PostgreSQL, not against Supabase itself |
-| n8n workflows | Code nodes tested with Node. **Not yet imported into a running n8n** |
+| n8n workflows | Run on n8n Cloud with a Mailtrap test inbox: all three webhooks, wrong secret refused, repeat not sent twice |
 | Pinecone adapter | Search calls checked against a local fake with the real SDK. **Not run against an account** |
-| Groq adapter | Request shapes tested with a fake. **Not run against Groq** |
+| Groq adapter | Run against Groq on the free tier. Held-out questions 24/24 after tuning on them; the full set was not run |
 | Neo4j adapter | **Not run** |
 | Vercel and Render | Config provided. **Not deployed** |
 
@@ -144,8 +144,10 @@ Set `GROQ_API_KEY` and `LLM_PROVIDER=groq`. Defaults are `openai/gpt-oss-120b` a
 2. Create a **Header Auth** credential: name `X-Triage-Secret`, value a long random string. Select it on each Webhook node.
 3. Create an **SMTP** credential and select it on each Send email node. For the local stack use host `mailpit`, port `1025`, no authentication, no TLS, and read mail at http://localhost:8025.
 4. Set the From address on the Send email nodes to one your SMTP server accepts.
-5. **Activate** all three workflows. Duplicate protection is stored only for active workflows.
+5. **Publish** (activate) all three workflows. Duplicate protection is stored only for active workflows.
 6. Set `N8N_BASE_URL`, `N8N_WEBHOOK_SECRET` (the same value) and `AUTOMATION_PROVIDER=n8n`.
+
+Each Send email node retries three times, 5 seconds apart, because Mailtrap's free test inbox refuses messages sent close together. On that plan a request can therefore take about 10 seconds longer. Keep `N8N_TIMEOUT` (default 30 seconds) well above the total retry time.
 
 **Where email goes.** By default every address ends in `.example`, which cannot be delivered. To receive real test mail, set `EMAIL_RECIPIENT_OVERRIDE` to an inbox you own: all messages, including department ones, go only there.
 

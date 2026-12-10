@@ -71,6 +71,9 @@
       "id": "542e7130-4727-5285-bed9-4c534d9f85e4",
       "name": "Send email",
       "type": "n8n-nodes-base.emailSend",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
       "typeVersion": 2.1,
       "position": [
         660,

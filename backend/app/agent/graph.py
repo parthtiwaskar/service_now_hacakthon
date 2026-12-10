@@ -1,4 +1,7 @@
-"""The single orchestrator: a LangGraph workflow with typed state, bounded retries and an audit trail.
+"""The agent team as LangGraph workflows with typed state, bounded retries and an audit trail.
+
+The coordinator graph routes each turn to one topic specialist (its own subgraph), then to the
+checker, then to the action desk. See team.py for what each may touch.
 
 One graph run per student turn. The raw student message travels in the run context, never in
 the saved state.
@@ -16,7 +19,9 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from .. import domain, knowledge, safety
+from ..adapters.retriever import tokenize
 from ..tools import ToolRejected, allowed_tools, validate_call
+from .team import SPECIALISTS
 
 log = logging.getLogger("triage.agent")
 
@@ -51,6 +56,7 @@ class TriageState(TypedDict, total=False):
     retrieval_retries: int
     verification_retries: int
     draft: dict
+    removed_claims: int
     answer: dict | None
     answer_blocks: list
     citations: list
@@ -63,7 +69,7 @@ class TriageState(TypedDict, total=False):
     route: str
 
 
-TRANSIENT = ("dense_hits", "sparse_hits", "fused", "ranked", "draft", "route", "blocks", "prompt", "action_result", "stop_reason", "side")
+TRANSIENT = ("dense_hits", "sparse_hits", "fused", "ranked", "draft", "route", "blocks", "prompt", "action_result", "stop_reason", "side", "removed_claims")
 
 
 @dataclass
@@ -129,6 +135,34 @@ def required_tags(category: str, slots: dict) -> set[str]:
     return {"procedure"}
 
 
+TABLE_POINTER = "The details are in the table below, copied from the policy."
+
+
+FIGURE = r"\d+(?:[:.\-/]\d+)*"
+
+
+def named_rows(claim: str, source: str) -> list[tuple[str, ...]]:
+    """Table rows a sentence talks about, found by their first cell or a code such as CS501."""
+    table = markdown_table(source)
+    return [tuple(row) for row in (table[1] if table else [])
+            if any(key.lower() in claim.lower() for key in [row[0], *re.findall(r"\b[A-Z]{2,}\d{2,}\b", " ".join(row))])]
+
+
+def replace_retyped_rows(kept: list[tuple[str, dict]], chunks: dict) -> list[tuple[str, dict]]:
+    """Rows are shown as the table that code copies. One quoted row is allowed if its figures are that row's own."""
+    named = [{row for i in claim["citation_ids"] for row in named_rows(claim["text"], chunks[i].text)} for _, claim in kept]
+    listing = len(set().union(*named)) >= 2
+    result, pointed = [], False
+    for (kind, claim), rows in zip(kept, named):
+        own = {f for row in rows for f in re.findall(FIGURE, " ".join(row))}
+        if not rows or not listing and set(re.findall(FIGURE, claim["text"])) <= own:
+            result.append((kind, claim))
+        elif not pointed:
+            result.append(("sentences", {"text": TABLE_POINTER, "citation_ids": claim["citation_ids"]}))
+            pointed = True
+    return result
+
+
 def find_conflicts(chunks) -> bool:
     seen: dict[tuple, str] = {}
     for c in chunks:
@@ -137,6 +171,30 @@ def find_conflicts(chunks) -> bool:
             return True
         seen[key] = c.text
     return False
+
+
+NEGATION = re.compile(r"\b(not|no|never|cannot|without|neither|nor)\b|n['\u2019]t\b", re.IGNORECASE)
+
+
+def flips_meaning(claim: str, source: str) -> bool:
+    """A near copy of a source sentence that adds or drops a 'not' says the opposite."""
+
+    def sentences(text: str) -> list[str]:
+        # also split joined clauses, so "X may apply, but it is not automatic" is judged as two statements
+        return re.split(r"(?<=[.!?;])\s+|,\s+(?:but|and|although|though|while)\s+|\n", text)
+
+    def flipped(said: str) -> bool:
+        words, close = set(tokenize(said)), []
+        for sentence in sentences(source):
+            other = set(tokenize(sentence))
+            overlap = len(words & other) / len(words | other) if words and other else 0
+            if overlap >= 0.75:
+                close.append((overlap, bool(NEGATION.search(sentence))))
+        best = max((overlap for overlap, _ in close), default=None)
+        negated = bool(NEGATION.search(said))
+        return best is not None and all(n != negated for overlap, n in close if overlap == best)
+
+    return any(flipped(s) for s in sentences(claim))
 
 
 def build_graph(deps: Deps, corpus):
@@ -148,7 +206,7 @@ def build_graph(deps: Deps, corpus):
     def superseded() -> set[str]:
         return {c.supersedes for c in chunks.values() if c.supersedes and c.active_on(today())}
 
-    def node(name: str, fn):
+    def node(agent: str, name: str, fn):
         def run(state: TriageState, runtime: Runtime[TurnContext]):
             started = time.perf_counter()
             outcome = "error"
@@ -161,7 +219,7 @@ def build_graph(deps: Deps, corpus):
                 deps.store.audit(
                     conversation_id=state["conversation_id"],
                     request_id=state["turn_id"],
-                    step=name,
+                    step=f"{agent}/{name}",
                     source_ids=update.get("evidence_ids") or update.get("fused") or [],
                     tool=(update.get("planned_action") or {}).get("tool", ""),
                     outcome=outcome,
@@ -216,7 +274,7 @@ def build_graph(deps: Deps, corpus):
             return {"flags": state["flags"] | {"fixed": result["fixed"]}, "route": "plan_action"}
         if phase in ("awaiting_fix_feedback", "awaiting_leave_form") and category == state["category"] and intent == "information":
             # Answer the question and keep the pending step.
-            return {"side": phase, "retrieval_retries": 0, "verification_retries": 0, "route": "plan_retrieval"}
+            return {"side": phase, "retrieval_retries": 0, "verification_retries": 0, "route": "specialist"}
         if phase == "awaiting_fix_feedback" and category in (state["category"], "out_of_scope"):
             return {"blocks": [text_block("Did the steps fix the problem? Choose an answer below.")],
                     "prompt": {"type": "fix_feedback"}, "route": "end"}
@@ -230,7 +288,7 @@ def build_graph(deps: Deps, corpus):
             return update | {"stop_reason": "out_of_scope", "route": "safe_stop"}
         others = [c for c in result.get("other_categories", []) if c in domain.CATEGORY_LABELS and c != category]
         if intent == "information" and not continuing:
-            return update | {"category": category, "intent": "information", "other_categories": others, "route": "plan_retrieval"}
+            return update | {"category": category, "intent": "information", "other_categories": others, "route": "specialist"}
 
         slots = dict(state.get("slots", {})) if continuing else {}
         for key, value in result.get("slots", {}).items():
@@ -239,9 +297,11 @@ def build_graph(deps: Deps, corpus):
                 slots[key] = cleaned
         if category == "exams":
             slots |= {"programme": student["programme"], "semester": student["semester"]}
+        if category == "hostel" and "issue_type" in slots and "description" not in slots:
+            slots |= {"description": domain.clean_slot("description", ctx.text)}  # the report itself describes it
         missing = [s for s in domain.REQUIRED_SLOTS[category] if slots.get(s) is None]
         return update | {"category": category, "intent": "action", "slots": slots, "missing_slots": missing,
-                         "other_categories": others, "route": "ask_clarification" if missing else "plan_retrieval"}
+                         "other_categories": others, "route": "specialist"}
 
     def ask_clarification(state, ctx):
         rounds = state.get("clarification_rounds", 0) + 1
@@ -326,8 +386,8 @@ def build_graph(deps: Deps, corpus):
 
     def rerank(state, ctx):
         candidates = [chunks[i] for i in state["fused"]]
-        if state["category"] == "exams" and not is_question(state):  # drop other programmes' timetables
-            mine = required_tags("exams", state["slots"])
+        if state["category"] == "exams":  # never offer another programme's timetable as the student's
+            mine = required_tags("exams", knowledge.students()[state["student_id"]])
             candidates = [c for c in candidates if "timetable" not in c.tags or mine <= set(c.tags)]
         if not candidates:
             return {"ranked": []}
@@ -342,7 +402,7 @@ def build_graph(deps: Deps, corpus):
     def assess_evidence(state, ctx):
         old = superseded()
         usable = [(chunks[i], s) for i, s in state["ranked"]
-                  if chunks[i].active_on(today()) and f"{chunks[i].doc_id}@{chunks[i].version}" not in old]
+                  if chunks[i].category == state["category"] and chunks[i].active_on(today()) and f"{chunks[i].doc_id}@{chunks[i].version}" not in old]
         if find_conflicts([c for c, _ in usable]):
             return {"evidence_verdict": "conflict", "stop_reason": "conflict", "route": "safe_stop"}
         tags = set() if is_question(state) else required_tags(state["category"], state["slots"])
@@ -365,28 +425,41 @@ def build_graph(deps: Deps, corpus):
         evidence = [chunks[i] for i in state["evidence_ids"]]
         asked = is_question(state)
         question = ctx.text if asked or state["category"] in ("exams", "fees") else state["query"]
-        draft = deps.llm.synthesize(question=question, category=state["category"], slots={} if asked else state["slots"],
-                                    evidence=evidence, intent="information" if asked else "action")
+        details = {} if asked else state["slots"]
+        if asked and state["category"] == "exams":
+            student = knowledge.students()[state["student_id"]]
+            details = {"programme": student["programme"], "semester": student["semester"]}
+        draft = deps.llm.synthesize(question=question, category=state["category"], slots=details,
+                                    evidence=evidence, intent="information" if asked else "action",
+                                    instructions=SPECIALISTS[state["category"]].instructions)
         return {"draft": draft}
 
     def verify_citations(state, ctx):
         category, draft = state["category"], state["draft"]
         allowed = set(state["evidence_ids"])
         claims = [(kind, c) for kind in ("sentences", "steps") for c in draft.get(kind, [])]
-        # 1. citations exist, 2. figures appear in the source, 3. no blocked claims
+        # 1. citations exist, 2. figures appear in the source, 3. no blocked claims, no invented procedure,
+        # 4. no dropped or added "not"
         candidates = []
         for kind, claim in claims:
             ids = claim.get("citation_ids") or []
             if not ids or not set(ids) <= allowed or safety.is_blocked_claim(claim["text"], category):
                 continue
+            # steps are shown only where the cited policy has a numbered procedure, so none is made up
+            if kind == "steps" and not any(re.search(r"(?m)^\d+\.\s", chunks[i].text) for i in ids):
+                continue
             source = " ".join(chunks[i].text for i in ids)
-            figures = re.findall(r"\d+(?:[:.\-/]\d+)*", claim["text"])
+            figures = re.findall(FIGURE, claim["text"])
             if any(not re.search(rf"(?<![\d:\-]){re.escape(f)}(?![\d:\-])", source) for f in figures):
                 continue
+            if flips_meaning(claim["text"], source):
+                continue
             candidates.append((kind, claim))
-        # 4. support check
+        # 5. support check by a second model that did not write the answer
         supported = deps.llm.check_support([c for _, c in candidates], chunks)
         kept = [(k, c) for (k, c), ok in zip(candidates, supported) if ok]
+        removed = len(claims) - len(kept)
+        kept = replace_retyped_rows(kept, chunks)  # 6.
         sentences = [c for k, c in kept if k == "sentences"]
         steps = [c for k, c in kept if k == "steps"]
 
@@ -397,7 +470,7 @@ def build_graph(deps: Deps, corpus):
             complete = bool(steps) if category in ("it_wifi", "medical_leave") else bool(sentences)
         if not complete:
             if state.get("verification_retries", 0) < MAX_VERIFICATION_RETRIES:
-                return {"verification_retries": 1, "route": "synthesize_answer"}
+                return {"verification_retries": 1, "route": "revise"}
             return {"stop_reason": "unverified", "route": "safe_stop"}
 
         blocks = [text_block(s["text"], s["citation_ids"]) for s in sentences]
@@ -421,6 +494,7 @@ def build_graph(deps: Deps, corpus):
                     if any(0 <= days <= 7 for days in upcoming):
                         blocks.append(text_block("An exam on this timetable is within 7 days.", [chunk.id], "notice"))
         return {"answer": {"sentences": sentences, "steps": steps}, "answer_blocks": blocks, "blocks": blocks,
+                "removed_claims": removed,
                 "citations": [citation(chunks[i]) for i in dict.fromkeys(cited)], "route": "plan_action"}
 
     # ---------------- action
@@ -483,17 +557,61 @@ def build_graph(deps: Deps, corpus):
             return {"phase": state["side"], "blocks": blocks, "prompt": pending_prompt(state)}
         return {"phase": "stopped", "blocks": blocks, "prompt": {"type": "none"}}
 
+    # ---------------- the team
+
+    def specialist_start(state):
+        if state.get("route") == "revise":  # the checker rejected the draft
+            return "synthesize_answer"
+        if state.get("missing_slots") and not is_question(state):
+            return "ask_clarification"
+        return "plan_retrieval"
+
+    def specialist_graph(spec):
+        """One topic agent: ask for what is missing, or search its documents and draft an answer."""
+        sub = StateGraph(TriageState, context_schema=TurnContext)
+        for name, fn in {
+            "ask_clarification": ask_clarification, "plan_retrieval": plan_retrieval, "dense_search": search("dense"),
+            "sparse_search": search("sparse"), "fuse": fuse, "graph_expand": graph_expand, "rerank": rerank,
+            "assess_evidence": assess_evidence, "rewrite_query": rewrite_query, "synthesize_answer": synthesize_answer,
+        }.items():
+            sub.add_node(name, node(spec.node, name, fn))
+        sub.add_conditional_edges(START, specialist_start, ["ask_clarification", "plan_retrieval", "synthesize_answer"])
+        sub.add_edge("ask_clarification", END)
+        sub.add_edge("plan_retrieval", "dense_search")
+        sub.add_edge("plan_retrieval", "sparse_search")
+        sub.add_edge(["dense_search", "sparse_search"], "fuse")
+        sub.add_conditional_edges("fuse", lambda s: END if s["route"] == "safe_stop" else "graph_expand", ["graph_expand", END])
+        sub.add_edge("graph_expand", "rerank")
+        sub.add_edge("rerank", "assess_evidence")
+        sub.add_conditional_edges("assess_evidence", lambda s: END if s["route"] == "safe_stop" else s["route"],
+                                  ["synthesize_answer", "rewrite_query", END])
+        sub.add_edge("rewrite_query", "plan_retrieval")
+        sub.add_edge("synthesize_answer", END)
+        return sub.compile()
+
+    def specialist_of(state) -> str:
+        return SPECIALISTS[state["category"]].node
+
+    def after_specialist(state):
+        if state.get("stop_reason"):
+            return "safe_stop"
+        return END if state.get("prompt", {}).get("type") == "clarification" else "checker"
+
     graph = StateGraph(TriageState, context_schema=TurnContext)
-    nodes = {
-        "entry_router": entry_router, "safety_screen": safety_screen, "understand": understand,
-        "ask_clarification": ask_clarification, "plan_retrieval": plan_retrieval, "dense_search": search("dense"),
-        "sparse_search": search("sparse"), "fuse": fuse, "graph_expand": graph_expand, "rerank": rerank,
-        "assess_evidence": assess_evidence, "rewrite_query": rewrite_query, "synthesize_answer": synthesize_answer,
-        "verify_citations": verify_citations, "plan_action": plan_action, "execute_tool": execute_tool,
-        "safe_stop": safe_stop,
-    }
-    for name, fn in nodes.items():
-        graph.add_node(name, node(name, fn))
+    for agent, name, label, fn in [
+        ("coordinator", "entry_router", "entry_router", entry_router),
+        ("coordinator", "safety_screen", "safety_screen", safety_screen),
+        ("coordinator", "understand", "understand", understand),
+        ("checker", "checker", "verify_citations", verify_citations),
+        ("action_desk", "plan_action", "plan_action", plan_action),
+        ("action_desk", "execute_tool", "execute_tool", execute_tool),
+        ("coordinator", "safe_stop", "safe_stop", safe_stop),
+    ]:
+        graph.add_node(name, node(agent, label, fn))
+    specialists = [spec.node for spec in SPECIALISTS.values()]
+    for spec in SPECIALISTS.values():
+        graph.add_node(spec.node, specialist_graph(spec))
+        graph.add_conditional_edges(spec.node, after_specialist, ["checker", "safe_stop", END])
 
     def routed(source: str, targets: list[str]):
         graph.add_conditional_edges(source, lambda s: s["route"], {t: (END if t == "end" else t) for t in targets})
@@ -501,18 +619,13 @@ def build_graph(deps: Deps, corpus):
     graph.add_edge(START, "entry_router")
     routed("entry_router", ["safety_screen", "plan_action", "end"])
     routed("safety_screen", ["understand", "safe_stop"])
-    routed("understand", ["ask_clarification", "plan_retrieval", "plan_action", "safe_stop", "end"])
-    graph.add_conditional_edges("ask_clarification", lambda s: "safe_stop" if s.get("stop_reason") else END, ["safe_stop", END])
-    graph.add_edge("plan_retrieval", "dense_search")
-    graph.add_edge("plan_retrieval", "sparse_search")
-    graph.add_edge(["dense_search", "sparse_search"], "fuse")
-    routed("fuse", ["graph_expand", "safe_stop"])
-    graph.add_edge("graph_expand", "rerank")
-    graph.add_edge("rerank", "assess_evidence")
-    routed("assess_evidence", ["synthesize_answer", "rewrite_query", "safe_stop"])
-    graph.add_edge("rewrite_query", "plan_retrieval")
-    graph.add_edge("synthesize_answer", "verify_citations")
-    routed("verify_citations", ["synthesize_answer", "plan_action", "safe_stop"])
+    graph.add_conditional_edges(
+        "understand",
+        lambda s: specialist_of(s) if s["route"] == "specialist" else (END if s["route"] == "end" else s["route"]),
+        [*specialists, "plan_action", "safe_stop", END],
+    )
+    graph.add_conditional_edges("checker", lambda s: specialist_of(s) if s["route"] == "revise" else s["route"],
+                                [*specialists, "plan_action", "safe_stop"])
     routed("plan_action", ["execute_tool", "safe_stop", "end"])
     graph.add_edge("execute_tool", END)
     graph.add_edge("safe_stop", END)

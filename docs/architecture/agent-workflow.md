@@ -2,47 +2,51 @@
 
 [Back to overview](../../ARCHITECTURE.md)
 
-## 1. Graph
+## 1. The agent team
 
 ```mermaid
 flowchart TD
-    START(["Student turn"]) --> ENTRY{"entry_router<br/>by phase"}
-    ENTRY -- "new or clarification reply" --> SAFE["safety_screen"]
-    ENTRY -- "fix feedback" --> PLAN["plan_action"]
-    ENTRY -- "leave form submitted" --> PLAN
+    START(["Student turn"]) --> CO["Coordinator<br/>safety check, understand, route"]
+    CO -- "one topic" --> IT["IT and Wi-Fi agent"]
+    CO --> EX["Examinations agent"]
+    CO --> FE["Fees agent"]
+    CO --> HO["Hostel agent"]
+    CO --> ML["Medical leave agent"]
+    IT --> CK{"Checker"}
+    EX --> CK
+    FE --> CK
+    HO --> CK
+    ML --> CK
+    CK -- "bad draft, once" --> BACK["back to the same agent"]
+    CK -- passed --> AD["Action desk<br/>rules in code, then tools"]
+    CK -- "failed again" --> STOP["safe_stop"]
+    CO -- "urgent or out of scope" --> STOP
+    CO -- "button or form" --> AD
+```
 
-    SAFE -- "urgent safety concern" --> STOP["safe_stop"]
-    SAFE -- ok --> UND["understand<br/>classify + extract"]
-    UND -- "out of scope" --> STOP
-    UND --> SLOTS{"required details<br/>present?"}
-    SLOTS -- no --> ASK["ask_clarification"]
-    SLOTS -- yes --> RPLAN["plan_retrieval"]
+| Member | Does | Cannot |
+|---|---|---|
+| Coordinator | Screens for urgency, classifies, extracts details, picks one agent | Read documents, answer from them or use tools |
+| Topic agent (5) | Asks for missing details, searches, drafts a cited answer | Quote another topic's documents or act |
+| Checker | Compares each claim with its cited section, using a different model from the writer | See the student's message or add text |
+| Action desk | Applies the tool rules, submits and emails | Act without a checked answer or the student's input |
 
+Defined in [`team.py`](../../backend/app/agent/team.py). Each topic agent is its own LangGraph subgraph:
+
+```mermaid
+flowchart TD
+    S{"details missing?"} -- yes --> ASK["ask_clarification"]
+    S -- no --> RPLAN["plan_retrieval"]
     RPLAN --> DENSE["dense_search"]
     RPLAN --> SPARSE["sparse_search"]
     DENSE --> FUSE["fuse (RRF)"]
     SPARSE --> FUSE
     FUSE --> EXP["graph_expand"]
     EXP --> RR["rerank"]
-    RR --> ASSESS{"assess_evidence"}
-
+    RR --> ASSESS{"assess_evidence<br/>own documents only"}
     ASSESS -- "weak, no retry used" --> REWRITE["rewrite_query"] --> RPLAN
-    ASSESS -- "insufficient or conflicting" --> STOP
+    ASSESS -- "insufficient or conflicting" --> STOP(["stop safely"])
     ASSESS -- sufficient --> SYN["synthesize_answer"]
-    SYN --> VER{"verify_citations"}
-    VER -- "failed, no retry used" --> SYN
-    VER -- "failed again" --> STOP
-    VER -- passed --> PLAN
-
-    PLAN -- "needs student input" --> WAIT["await_student<br/>fix question or leave form"]
-    PLAN -- "no action" --> RESP["compose_response"]
-    PLAN -- "tool selected" --> EXEC["execute_tool<br/>validate + run"]
-    EXEC --> RESP
-
-    ASK --> DONE(["Turn ends"])
-    WAIT --> RESP
-    STOP --> DONE
-    RESP --> DONE
 ```
 
 ## Questions and actions
@@ -56,17 +60,15 @@ Intake classifies each message by category and by **intent**:
 
 A question asked while a Wi-Fi or leave step is pending is answered, and the step stays open.
 
-## 2. Roles to nodes
+## 2. Roles to agents
 
-| Required role | Nodes |
+| Required role | Agent and nodes |
 |---|---|
-| Intake and clarification | `entry_router`, `safety_screen`, `ask_clarification` |
-| Classification and extraction | `understand` |
-| Retrieval planning | `plan_retrieval`, `rewrite_query` |
-| Policy retrieval and synthesis | `dense_search`, `sparse_search`, `fuse`, `graph_expand`, `rerank`, `assess_evidence`, `synthesize_answer` |
-| Action planning | `plan_action` |
-| Action execution | `execute_tool` |
-| Final answer and verification | `verify_citations`, `compose_response`, `safe_stop` |
+| Intake, classification and extraction | Coordinator: `entry_router`, `safety_screen`, `understand` |
+| Clarification, retrieval and synthesis | Topic agent: `ask_clarification`, `plan_retrieval`, `dense_search`, `sparse_search`, `fuse`, `graph_expand`, `rerank`, `assess_evidence`, `rewrite_query`, `synthesize_answer` |
+| Verification | Checker: `verify_citations` |
+| Action planning and execution | Action desk: `plan_action`, `execute_tool` |
+| Refusals | Coordinator: `safe_stop` |
 
 ## 3. Typed state
 
@@ -154,13 +156,14 @@ Sources: Groq [models](https://console.groq.com/docs/models), [deprecations](htt
 
 Verification runs in this order:
 
-1. Every citation ID is in the retrieved evidence set.
-2. Dates, times, numbers, rooms and addresses in a sentence appear in its cited chunk.
-3. A second small-model call checks that the chunk supports the sentence.
-4. Blocked claims are rejected, for example any statement that leave is approved or any diagnosis.
+1. Every citation ID is in the retrieved evidence set, which holds only the agent's own topic.
+2. Dates, times and numbers in a sentence appear in its cited chunk.
+3. Blocked claims are rejected, for example any statement that leave is approved or any diagnosis. Numbered steps are kept only when the cited section has a numbered procedure.
+4. A near copy of a source sentence that adds or drops "not" is rejected. A sentence that retypes table rows is replaced by a pointer to the table that code copies.
+5. A second model that did not write the answer checks that the chunk supports the sentence. In mock mode this is a word overlap check.
 
-Unsupported sentences are dropped. If the core answer does not survive, synthesis retries once and then stops safely.
+Unsupported sentences are dropped, and the student's progress panel says how many. If the core answer does not survive, the same agent rewrites once and then stops safely. These checks reduce made-up answers; they cannot guarantee that none gets through.
 
 ## 8. Audit trail
 
-Each node writes one `audit_events` row: turn ID, conversation ID, step name, source IDs, tool name, outcome, duration. No message text and no form contents.
+Each node writes one `audit_events` row: turn ID, conversation ID, agent and step name (`hostel_agent/rerank`), source IDs, tool name, outcome, duration. No message text and no form contents.

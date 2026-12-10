@@ -3,6 +3,7 @@
     python scripts/evaluate.py                 # tuning set
     python scripts/evaluate.py --set heldout   # wordings the rules were not tuned on
     python scripts/evaluate.py --verbose       # show every failure with what was cited
+    python scripts/evaluate.py --pause 17      # pace calls for a free model tier
 
 Uses whatever LLM, retriever and graph are configured, so it can score the live services too.
 Requests and email always go to a temporary database and the demo outbox.
@@ -12,6 +13,7 @@ from __future__ import annotations
 import argparse
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -20,6 +22,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 import yaml  # noqa: E402
 
+from app.adapters.llm import LLMError  # noqa: E402
 from app.config import Settings, get_settings  # noqa: E402
 from app.domain import TurnRequest  # noqa: E402
 from app.services import Services  # noqa: E402
@@ -64,11 +67,16 @@ def grade(row: dict, response: dict) -> tuple[bool, str]:
     return True, got
 
 
-def evaluate(settings: Settings, rows: list[dict]) -> list[tuple[dict, str]]:
+def evaluate(settings: Settings, rows: list[dict], pause: float = 0) -> list[tuple[dict, str]]:
     services = Services(settings)
     failures = []
-    for row in rows:
-        passed, got = grade(row, ask(services, row["q"]))
+    for index, row in enumerate(rows):
+        if index and pause:
+            time.sleep(pause)  # stay within a model provider's per-minute limit
+        try:
+            passed, got = grade(row, ask(services, row["q"]))
+        except LLMError as exc:
+            passed, got = False, f"model unavailable: {exc}"
         if not passed:
             failures.append((row, got))
     return failures
@@ -83,10 +91,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--set", default="questions", choices=["questions", "heldout"])
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--pause", type=float, default=0, help="seconds between questions, for rate limited models")
     args = parser.parse_args()
     rows = load(args.set)
     with tempfile.TemporaryDirectory() as folder:
-        failures = evaluate(sandbox(get_settings(), folder), rows)
+        failures = evaluate(sandbox(get_settings(), folder), rows, args.pause)
     for row, got in failures if args.verbose else []:
         print(f"FAIL  {row['q']!r}\n      wanted {row.get('outcome', '')} {row.get('source', '')}\n      got    {got}")
     print(f"{args.set}: {len(rows) - len(failures)}/{len(rows)} passed")
