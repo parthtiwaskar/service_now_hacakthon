@@ -58,7 +58,7 @@ Point at the panel on the right throughout: it shows which agent has the task (*
 
 ## Before you present
 
-- For clean reference numbers, stop the API, delete `backend/var/demo.sqlite3` and start it again.
+- For clean reference numbers, stop the API, delete `backend/var/demo.sqlite3` and start it again. With Supabase, numbers keep counting up and earlier test requests stay in the tracker; set `STORE_PROVIDER=sqlite` to present from a clean local copy.
 - On a phone, follow "Open it on a phone" in the README and try it before the day.
 - With live services, check `GET /health` and warm them up with two or three questions.
 - With Pinecone on, do not run `scripts/evaluate.py` just before presenting: a full run uses over 100 of the 500 monthly rerank calls.

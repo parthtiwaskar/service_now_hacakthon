@@ -13,7 +13,7 @@ A student-facing support and triage agent for a **fictional** institute. A stude
 | Part | State |
 |---|---|
 | Mock mode: backend and UI | Tested (automated tests and in a browser, including a phone-sized screen) |
-| Supabase store | Tested against a local PostgreSQL, not against Supabase itself |
+| Supabase store | Run on a free Supabase project: tables created, requests and statuses saved, the public key can read no rows |
 | n8n workflows | Run on n8n Cloud with a Mailtrap test inbox: all three webhooks, wrong secret refused, repeat not sent twice |
 | Pinecone adapter | Run on a free account: 114 sections loaded, searched and reranked |
 | Groq adapter | Run against Groq on the free tier. With Pinecone and Neo4j also on, 22 of 24 held-out questions pass (the other 2 are refused), after tuning on them. The full set was not run on Groq |
@@ -102,7 +102,7 @@ Copy `.env.example` to `.env`. Turn on one service at a time with its `*_PROVIDE
 
 ### 1. Supabase
 
-1. Create a project and copy the **session pooler** connection string (port 5432) into `SUPABASE_DB_URL`.
+1. Create a project and copy the **session pooler** connection string (port 5432) into `SUPABASE_DB_URL`. Symbols in the password must be URL-encoded (`@` is `%40`), so letters and numbers are easiest. The "direct connection" string does not work on many networks.
 2. Set `STORE_PROVIDER=supabase`.
 3. Create the tables and seed:
 
@@ -183,7 +183,7 @@ supabase/migrations/      schema
 - No staff side, so every status after submission is simulated by a button.
 - No connection to any real campus system.
 - Mock mode is rule based. On 24 new wordings it first got 14 right. Those gaps are fixed, so the current 24 of 24 and 87 of 87 are not accuracy figures: expect new phrasing to be misread or declined more often.
-- Supabase itself and the hosting setup have not been run and may need adjustments on first contact.
+- The hosting setup has not been run and may need adjustments on first contact.
 - With Groq on, student text is sent to Groq. With Pinecone on, search queries go to Pinecone. Use made-up details only.
 - The application does not store raw chat messages, but a hostel description is saved with its request, and the browser tab keeps the chat until it is closed.
 - Safety screening is a short phrase list plus the model's flag. It is not a safety system.

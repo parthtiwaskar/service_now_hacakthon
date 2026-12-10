@@ -128,7 +128,7 @@ backend/app/
   agent/team.py        the five topic agents and what each may touch
   agent/present.py     turns workflow state into what the student sees
   adapters/            llm, retriever, graph, automation
-backend/tests/         55 tests
+backend/tests/         57 tests
 frontend/src/
   main.tsx             page routes
   api.ts               fetch wrapper and session
@@ -250,7 +250,7 @@ flowchart TD
     STOP --> E
 ```
 
-Each step writes an audit row named `agent/step` (for example `hostel_agent/rerank`) with the source ids, tool, outcome and duration. No message text is logged.
+Each step writes an audit row named `agent/step` (for example `hostel_agent/rerank`) with the source ids, tool, outcome and duration. No message text is logged. With Supabase these rows are written in the background, so the student does not wait for them.
 
 Every loop is bounded: **1** search rewrite, **1** redraft after the checker, **3** rounds of clarifying questions, **1** repair of a bad tool call.
 
@@ -513,7 +513,7 @@ erDiagram
 | `outbound_messages` | Email payload, delivery status, attempts, key |
 | `audit_events` | Which step ran, sources, tool, outcome, time |
 
-The relationships above are how the code uses the ids. The schema itself declares foreign keys only from events and emails to requests. Row level security is switched on with no policies, so Supabase public keys can read nothing: only the backend connects.
+The relationships above are how the code uses the ids. The schema itself declares foreign keys only from events and emails to requests. Row level security is switched on with no policies, so Supabase public keys can read nothing: only the backend connects. The backend keeps a few connections open and reuses them, because opening one to a distant database takes about a second.
 
 ## 14. The API
 
@@ -627,6 +627,7 @@ backend/.venv/bin/python scripts/evaluate.py --set heldout --verbose
 | `test_workspace.py` | The progress panel tells the truth |
 | `test_n8n.py` | Workflow code nodes, run with Node |
 | `test_pinecone_wire.py` | Pinecone request shapes against a fake |
+| `test_store.py` | Database connection reuse and background step logs, against a fake |
 
 ### When something looks wrong
 
@@ -673,7 +674,7 @@ Free-tier limits we hit: Groq allows about 8,000 tokens per minute per model, so
 | Agent workflow, tool gate, answer checks | Working, covered by tests |
 | Groq | Run live. With Pinecone and Neo4j also on, 22 of 24 held-out questions pass **after tuning on them**, so not an accuracy figure. The other 2 are refused. The 87-question set has not been run on Groq |
 | n8n and Mailtrap | Run live |
-| Supabase | Tested against a local Postgres only |
+| Supabase | Run live on a free project |
 | Pinecone | Run live on a free account. The pass mark for results was set from a small sample |
 | Neo4j | Run live on a free Aura database |
 | Deployment (Render, Vercel) | Config files exist, **not deployed** |

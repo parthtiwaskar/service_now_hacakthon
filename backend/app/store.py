@@ -2,16 +2,24 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import ROOT
 
+log = logging.getLogger("triage")
+
 MIGRATION = ROOT / "supabase" / "migrations" / "0001_init.sql"
+# Opening a connection to a distant database takes about a second, so Postgres connections are reused.
+MAX_IDLE_CONNECTIONS = 4
+CHECK_AFTER_IDLE_SECONDS = 30
 
 
 def now() -> str:
@@ -26,6 +34,10 @@ class SqlStore:
     def __init__(self, *, sqlite_path: str = "", postgres_url: str = ""):
         self.sqlite_path = sqlite_path
         self.postgres_url = postgres_url
+        self._idle: list[tuple[float, object]] = []  # (last used, Postgres connection)
+        self._idle_lock = threading.Lock()
+        # Postgres only: step logs are written behind the answer, in order, so students do not wait for them.
+        self._audit_writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="audit") if postgres_url else None
         if sqlite_path:
             Path(sqlite_path).parent.mkdir(parents=True, exist_ok=True)
             script = MIGRATION.read_text(encoding="utf-8")
@@ -42,23 +54,61 @@ class SqlStore:
         if self.sqlite_path:
             conn = sqlite3.connect(self.sqlite_path, timeout=8)
             conn.row_factory = sqlite3.Row
-        else:
-            import psycopg
-            from psycopg.rows import dict_row
-
-            for attempt in range(3):  # only connecting is retried; statements are never replayed
-                try:
-                    conn = psycopg.connect(self.postgres_url, connect_timeout=8, row_factory=dict_row,
-                                           prepare_threshold=None, client_encoding="utf8")
-                    break
-                except psycopg.OperationalError:
-                    if attempt == 2:
-                        raise
-                    time.sleep(0.5 * (attempt + 1))
+            try:
+                yield conn
+                conn.commit()
+            finally:
+                conn.close()
+            return
+        conn = self._borrow()
         try:
             yield conn
-            conn.commit()
-        finally:
+        except BaseException:
+            conn.close()  # never reuse a connection that has just failed
+            self._close_idle()  # the others may be dead for the same reason
+            raise
+        self._give_back(conn)
+
+    def _open(self):
+        import psycopg
+        from psycopg.rows import dict_row
+
+        for attempt in range(3):  # only connecting is retried; statements are never replayed
+            try:
+                # autocommit: each statement is its own transaction, in one round trip
+                return psycopg.connect(self.postgres_url, connect_timeout=8, row_factory=dict_row,
+                                       prepare_threshold=None, client_encoding="utf8", autocommit=True)
+            except psycopg.OperationalError:
+                if attempt == 2:
+                    raise
+                time.sleep(0.5 * (attempt + 1))
+
+    def _borrow(self):
+        """A kept connection if one still works, otherwise a new one."""
+        while True:
+            with self._idle_lock:
+                if not self._idle:
+                    return self._open()
+                since, conn = self._idle.pop()
+            if time.monotonic() - since < CHECK_AFTER_IDLE_SECONDS:
+                return conn
+            try:  # the server may have dropped it while it sat unused
+                conn.execute("SELECT 1")
+                return conn
+            except Exception:
+                conn.close()
+
+    def _give_back(self, conn) -> None:
+        with self._idle_lock:
+            if len(self._idle) < MAX_IDLE_CONNECTIONS:
+                self._idle.append((time.monotonic(), conn))
+                return
+        conn.close()
+
+    def _close_idle(self) -> None:
+        with self._idle_lock:
+            idle, self._idle = self._idle, []
+        for _, conn in idle:
             conn.close()
 
     def _run(self, sql: str, params: tuple = ()) -> list[dict]:
@@ -223,11 +273,26 @@ class SqlStore:
     # ---- audit
     def audit(self, *, conversation_id: str, request_id: str, step: str, source_ids: list[str] | None = None,
               tool: str = "", outcome: str = "ok", duration_ms: int = 0) -> None:
+        row = (new_id(), request_id, conversation_id, step, ",".join(source_ids or []), tool, outcome, duration_ms, now())
+        if self._audit_writer:
+            self._audit_writer.submit(self._write_audit_behind, row)
+        else:
+            self._write_audit(row)
+
+    def _write_audit(self, row: tuple) -> None:
         self._run(
             "INSERT INTO audit_events (id, request_id, conversation_id, step, source_ids, tool, outcome, duration_ms, created_at) "
             "VALUES (?,?,?,?,?,?,?,?,?)",
-            (new_id(), request_id, conversation_id, step, ",".join(source_ids or []), tool, outcome, duration_ms, now()),
+            row,
         )
 
+    def _write_audit_behind(self, row: tuple) -> None:
+        try:
+            self._write_audit(row)
+        except Exception as exc:  # a lost log line must not break a student's request
+            log.warning("audit not written step=%s error=%s", row[3], type(exc).__name__)
+
     def audit_trail(self, conversation_id: str) -> list[dict]:
+        if self._audit_writer:
+            self._audit_writer.submit(lambda: None).result()  # let queued rows land first
         return self._run("SELECT * FROM audit_events WHERE conversation_id=?", (conversation_id,))
