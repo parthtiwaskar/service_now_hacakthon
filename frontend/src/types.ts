@@ -42,12 +42,20 @@ export type Result = {
   delivery_label: string | null;
 };
 
+export type Step = {
+  key: string;
+  label: string;
+  status: "done" | "waiting" | "pending" | "optional" | "skipped" | "stopped";
+  detail: string;
+};
+
 export type TurnResponse = {
   reply: { blocks: Block[] };
   summary: { category: string; details: { label: string; value: string }[]; planned_action: string } | null;
   citations: Citation[];
   prompt: Prompt;
   result: Result | null;
+  progress: Step[];
 };
 
 export type RequestSummary = {
@@ -78,4 +86,20 @@ export type Policy = {
   effective_to: string;
   current: boolean;
   sections: { section: string; title: string; page: number; text: string }[];
+};
+
+export type Overview = {
+  today: string;
+  exams: { date: string; time: string; course: string; room: string }[];
+  source: { doc_id: string; version: string; section: string } | null;
+};
+
+export type LibraryDocument = {
+  doc_id: string;
+  version: string;
+  title: string;
+  category: string;
+  category_label: string;
+  issuing_office: string;
+  sections: { section: string; title: string }[];
 };

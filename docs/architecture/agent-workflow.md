@@ -45,6 +45,17 @@ flowchart TD
     RESP --> DONE
 ```
 
+## Questions and actions
+
+Intake classifies each message by category and by **intent**:
+
+| Intent | Examples | Path |
+|---|---|---|
+| `information` | "What time does the gate close?", "How is CGPA calculated?" | Search with the student's own words, answer with citations, offer an email. No other tool is allowed |
+| `action` | "My fan is not working", "Send my timetable", "I need medical leave" | Collect details, retrieve, then the allowed tool for that category |
+
+A question asked while a Wi-Fi or leave step is pending is answered, and the step stays open.
+
 ## 2. Roles to nodes
 
 | Required role | Nodes |

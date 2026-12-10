@@ -34,3 +34,58 @@ students:
       - {code: ME701, name: Heat Transfer}
       - {code: ME702, name: Machine Design}
       - {code: ME703, name: Manufacturing Systems}
+  - id: AIT-DEMO-004
+    name: Kabir Shah
+    email: kabir.shah@students.demo.example
+    programme: B.Tech CSE
+    semester: 3
+    hostel: Hostel A
+    room: "217"
+    courses:
+      - {code: CS301, name: Data Structures}
+      - {code: CS302, name: Digital Logic}
+      - {code: MA302, name: Discrete Mathematics}
+  - id: AIT-DEMO-005
+    name: Sana Qureshi
+    email: sana.qureshi@students.demo.example
+    programme: B.Tech ECE
+    semester: 5
+    hostel: Hostel B
+    room: "112"
+    courses:
+      - {code: EC501, name: Digital Signal Processing}
+      - {code: EC502, name: Microcontrollers}
+      - {code: EC503, name: Control Systems}
+  - id: AIT-DEMO-006
+    name: Dev Menon
+    email: dev.menon@students.demo.example
+    programme: B.Tech ME
+    semester: 5
+    hostel: Hostel A
+    room: "320"
+    courses:
+      - {code: ME501, name: Dynamics of Machinery}
+      - {code: ME502, name: Fluid Machines}
+      - {code: ME503, name: Metrology}
+  - id: AIT-DEMO-007
+    name: Neha Kulkarni
+    email: neha.kulkarni@students.demo.example
+    programme: B.Tech CIVIL
+    semester: 5
+    hostel: Hostel C
+    room: "109"
+    courses:
+      - {code: CE501, name: Structural Analysis}
+      - {code: CE502, name: Geotechnical Engineering}
+      - {code: CE503, name: Transportation Engineering}
+  - id: AIT-DEMO-008
+    name: Arjun Pillai
+    email: arjun.pillai@students.demo.example
+    programme: B.Tech CSE
+    semester: 7
+    hostel: Hostel B
+    room: "201"
+    courses:
+      - {code: CS701, name: Distributed Systems}
+      - {code: CS702, name: Machine Learning}
+      - {code: CS703, name: Information Security}

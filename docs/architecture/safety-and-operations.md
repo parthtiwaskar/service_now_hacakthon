@@ -52,7 +52,7 @@ Free tiers can sleep or pause when idle. Warm every service shortly before the d
 | Unit | Slot validation, policy gate, status transitions, RRF, version and conflict checks |
 | Workflow | All four scenarios and the failure paths in mock mode |
 | API | Ownership checks, duplicate turn and duplicate submit |
-| Evaluation set (not built yet) | 50 to 100 synthetic requests: typos, vague text, multiple issues, conflicts, out of scope, manipulation attempts |
+| Evaluation set (`scripts/evaluate.py`) | Synthetic questions: typos, vague text, multiple issues, conflicts, out of scope, manipulation attempts |
 
 Report measured results for category accuracy, routing accuracy, retrieval recall@k and grounded answer rate. Claim no scores before testing.
 

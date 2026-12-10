@@ -1,6 +1,6 @@
 # Aurelia Student Support (hackathon demo)
 
-A student-facing support and triage agent for a **fictional** institute. A student describes a problem, the assistant asks for what is missing, answers from synthetic policies with citations, takes an allowed demo action, emails through n8n and shows a trackable result.
+A student-facing support and triage agent for a **fictional** institute. A student types a question or a problem. The assistant answers from synthetic policies with citations, or asks for what is missing, takes an allowed demo action, emails through n8n and shows a trackable result. The interface is an agent workspace rather than a chat: each request is a task with its steps shown beside it, a tracker and a policy library. It works on desktops and phones.
 
 **Everything is synthetic.** A submitted demo request is not a resolved issue, and nothing here approves anything.
 
@@ -12,7 +12,7 @@ A student-facing support and triage agent for a **fictional** institute. A stude
 
 | Part | State |
 |---|---|
-| Mock mode: backend, UI, four scenarios | Tested (automated tests and in a browser) |
+| Mock mode: backend and UI | Tested (automated tests and in a browser, including a phone-sized screen) |
 | Supabase store | Tested against a local PostgreSQL, not against Supabase itself |
 | n8n workflows | Code nodes tested with Node. **Not yet imported into a running n8n** |
 | Pinecone adapter | Search calls checked against a local fake with the real SDK. **Not run against an account** |
@@ -66,11 +66,29 @@ backend/.venv/bin/python -m pytest backend/tests
 npm --prefix frontend run build
 ```
 
+### Checking answers
+
+```bash
+backend/.venv/bin/python scripts/evaluate.py --verbose
+```
+
+`data/eval/questions.yaml` has 87 questions with the expected source, including ones that must be refused. `heldout.yaml` has 24 further wordings. The data is described in [data/README.md](data/README.md): 21 documents, 114 sections, 8 students.
+
+### Open it on a phone
+
+Stop the web app if it is running, then start it so other devices can reach it, and open `http://<your computer's IP>:5173` on a phone on the same Wi-Fi:
+
+```bash
+npm --prefix frontend run dev -- --host
+```
+
+Anyone on that network can then open the demo, so use a network you trust. This has not been tried on a physical phone.
+
 ### What mock mode does
 
 | Service | Stand-in |
 |---|---|
-| Groq | Rule-based understanding and extractive answers. It handles the demo scenarios and close variants, not open language |
+| Groq | Rule-based understanding and answers quoted from the documents. Good on the test questions, weaker on new wording |
 | Pinecone | Keyword (BM25) plus character-trigram search over the policy files |
 | Neo4j | In-memory graph from the same files |
 | Supabase | SQLite |
@@ -145,10 +163,10 @@ A mock deployment on Render's temporary disk loses its data on restart, so use S
 ARCHITECTURE.md, docs/    design and demo script
 backend/app/              API, LangGraph workflow, tools, adapters
 backend/tests/            scenarios, guardrails, workflow and adapter checks
-data/policies/, data/seed/  synthetic documents and records
+data/                     synthetic policies, records and test questions (see data/README.md)
 frontend/                 React + TypeScript + Tailwind
 n8n/                      importable workflows
-scripts/                  ingest.py, seed.py
+scripts/                  ingest.py, seed.py, evaluate.py
 supabase/migrations/      schema
 ```
 
@@ -157,7 +175,7 @@ supabase/migrations/      schema
 - No real authentication. Anyone can pick any synthetic student.
 - No staff side, so every status after submission is simulated by a button.
 - No connection to any real campus system.
-- Mock mode is rule based. Unusual phrasing can be misread or declined.
+- Mock mode is rule based. On 24 new wordings it first got 14 right. Those gaps are fixed, so the current 24 of 24 and 87 of 87 are not accuracy figures: expect new phrasing to be misread or declined more often.
 - Live services listed above as not run may need adjustments on first contact.
 - With Groq on, student text is sent to Groq. With Pinecone on, search queries go to Pinecone. Use made-up details only.
 - The application does not store raw chat messages, but a hostel description is saved with its request, and the browser tab keeps the chat until it is closed.
@@ -165,4 +183,5 @@ supabase/migrations/      schema
 - Email de-duplication can repeat one message if n8n stops between sending and recording. The ledger keeps the latest 500 keys.
 - The leave form uses a fixed placeholder instead of file upload.
 - The exam timetable fixtures expire on 2027-02-28. After that the assistant correctly refuses to quote them: update the dates, or set `DEMO_TODAY`.
-- English only. No load testing. The 50 to 100 request evaluation set from the brief has not been built, so no accuracy figures are claimed.
+- A plain question is answered from one policy section. A question that needs two sections gets a partial answer.
+- English only. No load testing. The question sets have not been run against Groq or Pinecone.

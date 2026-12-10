@@ -29,7 +29,7 @@ flowchart LR
     V --> N["MERGE nodes and edges<br/>in Neo4j"]
 ```
 
-- Chunk ID: `{doc_id}@{version}#{section}`, one chunk per section. It is stable, so re-running ingestion overwrites instead of duplicating.
+- Chunk ID: `{doc_id}@{version}#{section}`, one chunk per section. A section can list `keywords`, the words students use for it. They are searched and never quoted. The file format is in [data/README.md](../../data/README.md). It is stable, so re-running ingestion overwrites instead of duplicating.
 - A section over the size limit stops ingestion so it can be split by hand.
 - Chunk metadata: title, version, effective dates, issuing office, section, section title, page, source file, category, status.
 - The script has a `--dry-run` mode. It clears the namespace before upserting, so deleted sections do not linger.

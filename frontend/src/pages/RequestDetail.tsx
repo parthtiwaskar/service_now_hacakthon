@@ -36,13 +36,14 @@ export default function RequestDetail() {
 
   return (
     <div className="space-y-4">
-      <Link to="/requests" className="text-sm text-indigo-800 underline">
+      <Link to="/requests" className="py-2 text-sm text-brand-600 underline">
         ← All requests
       </Link>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {!detail && !error && <p>Loading…</p>}
       {detail && (
-        <>
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="space-y-4">
           <section className="card space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h1 className="font-mono text-xl font-bold">{detail.reference}</h1>
@@ -60,7 +61,7 @@ export default function RequestDetail() {
             <dl className="grid grid-cols-[max-content_1fr] gap-x-3 text-sm">
               {detail.details.map((d) => (
                 <div key={d.label} className="contents">
-                  <dt className="text-slate-600">{d.label}</dt>
+                  <dt className="text-muted">{d.label}</dt>
                   <dd>{d.value}</dd>
                 </div>
               ))}
@@ -69,11 +70,11 @@ export default function RequestDetail() {
 
           <section className="card">
             <h2 className="mb-3 font-bold">Timeline</h2>
-            <ol className="space-y-3 border-l-2 border-indigo-200 pl-4">
+            <ol className="space-y-3 border-l-2 border-brand-200 pl-4">
               {detail.timeline.map((e) => (
                 <li key={e.status}>
                   <span className="font-semibold">{e.label}</span>
-                  <span className="block text-xs text-slate-600">
+                  <span className="block text-xs text-muted">
                     {new Date(e.at).toLocaleString()}
                     {e.simulated && " · added by the demo simulator"}
                   </span>
@@ -81,32 +82,34 @@ export default function RequestDetail() {
               ))}
             </ol>
             {detail.can_simulate && (
-              <button className="btn-secondary mt-4" disabled={busy} onClick={() => act("simulate-update")}>
+              <button className="btn-secondary mt-4 w-full sm:w-auto" disabled={busy} onClick={() => act("simulate-update")}>
                 Simulate next update (demo): {detail.next_status_label}
               </button>
             )}
             {detail.status === "pending_review" && (
-              <p className="mt-3 text-sm text-slate-700">
+              <p className="mt-3 text-sm text-muted">
                 This demo stops at “Pending review”. Only the Academic Office could decide an application.
               </p>
             )}
           </section>
 
+          </div>
+
           {emails.length > 0 && (
             <section className="card space-y-2">
               <h2 className="font-bold">Demo outbox</h2>
-              <p className="text-sm text-slate-600">These emails were captured for the demo and were not sent.</p>
+              <p className="text-sm text-muted">These emails were captured for the demo and were not sent.</p>
               {emails.map((m, i) => (
-                <details key={i} className="rounded-lg border border-slate-200 p-2">
-                  <summary className="cursor-pointer text-sm font-semibold">
-                    {m.subject} <span className="font-normal text-slate-600">to {m.to}</span>
+                <details key={i} className="rounded-lg border border-line p-2">
+                  <summary className="cursor-pointer text-sm font-semibold break-words">
+                    {m.subject} <span className="font-normal text-muted">to {m.to}</span>
                   </summary>
                   <pre className="mt-2 font-sans text-sm whitespace-pre-wrap break-words">{m.body}</pre>
                 </details>
               ))}
             </section>
           )}
-        </>
+        </div>
       )}
     </div>
   );

@@ -75,6 +75,8 @@ Transitions are enforced in code. The model cannot set a status.
 | `POST /api/requests/{reference}/simulate-update` | Advance a demo status and notify |
 | `POST /api/requests/{reference}/retry-email` | Retry a failed notification with the same key |
 | `GET /api/policies/{doc_id}/{version}` | Policy source for citations |
+| `GET /api/policies` | Current documents and section titles for the library |
+| `GET /api/overview` | The student's upcoming exams from the current timetable |
 | `GET /api/demo/outbox` | Mock mode only: the student's captured emails |
 | `GET /health` | Mode and dependency status, no secrets |
 
@@ -101,7 +103,7 @@ Every conversation and request route checks that the record belongs to the sessi
 }
 ```
 
-`prompt.type`: `clarification`, `fix_feedback`, `leave_form`, `offer_email` or `none`. Reply blocks are `text`, `notice`, `steps` or `table`. `result` holds outcome, reference, status and delivery status.
+`prompt.type`: `clarification`, `fix_feedback`, `leave_form`, `offer_email` or `none`. Reply blocks are `text`, `notice`, `steps` or `table`. `progress` lists what the agent did (read, details, search, check, act, email), each `done`, `waiting`, `pending`, `optional`, `skipped` or `stopped`, derived from workflow state. `result` holds outcome, reference, status and delivery status.
 
 ## 4. Frontend
 

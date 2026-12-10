@@ -13,10 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from . import knowledge
 
 CATEGORY_LABELS = {
-    "it_wifi": "Campus Wi-Fi",
+    "it_wifi": "IT and Wi-Fi",
     "exams": "Examinations",
     "fees": "Fees",
-    "hostel": "Hostel maintenance",
+    "hostel": "Hostel",
     "medical_leave": "Medical leave",
 }
 DEVICES = {"windows": "Windows laptop", "mac": "Mac", "android": "Android phone", "ios": "iPhone or iPad", "linux": "Linux laptop"}
@@ -34,6 +34,10 @@ ISSUE_TYPES = {
     "other": "Other",
 }
 FEE_TOPICS = {"payment_pending": "Payment not showing", "receipt": "Fee receipt", "late_fee": "Late fee", "refund": "Refund", "other": "Other fee question"}
+
+# Used in request emails: "New <noun> request".
+REQUEST_NOUNS = {"it_wifi": "Wi-Fi", "exams": "examination", "fees": "fee", "hostel": "hostel maintenance", "medical_leave": "medical leave"}
+INTENTS = ("information", "action")  # a question to answer, or something to do
 
 REQUIRED_SLOTS = {
     "it_wifi": ["device", "location", "symptom"],
@@ -82,6 +86,7 @@ DELIVERY_LABELS = {
     "sent": "Email sent",
     "captured": "Captured in the demo outbox. No real email was sent",
     "failed": "Email could not be sent",
+    "none": "No email for this sample request",
 }
 
 

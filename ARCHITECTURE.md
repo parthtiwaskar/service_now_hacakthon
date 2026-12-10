@@ -79,7 +79,7 @@ flowchart LR
 | Port | Mock implementation (default) | Live implementation | Switch |
 |---|---|---|---|
 | `LLMClient` | Deterministic rules for the four scenarios | Groq | `LLM_PROVIDER` |
-| `Retriever` | BM25 plus character-trigram search over the policy files | Pinecone | `RETRIEVER_PROVIDER` |
+| `Retriever` | BM25 plus character-trigram search over the policy files and their keywords | Pinecone | `RETRIEVER_PROVIDER` |
 | `PolicyGraph` | In-memory graph built from the same fixtures | Neo4j | `GRAPH_PROVIDER` |
 | `Store` | SQLite | Supabase Postgres | `STORE_PROVIDER` |
 | `Automation` | Local outbox, no email leaves the machine | n8n webhooks | `AUTOMATION_PROVIDER` |

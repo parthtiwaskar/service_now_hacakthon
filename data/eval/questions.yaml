@@ -1,0 +1,104 @@
+# SYNTHETIC test questions. Used to build and tune the workflow, so a high score here is expected.
+# Each row: q = what the student types, then either `source` (document#section that must be cited)
+# or `outcome` (clarification | fix_feedback | leave_form | timetable | refuse | out_of_scope | urgent).
+questions:
+  # ---- the four core flows
+  - {q: "My Wi-Fi is not working", outcome: clarification}
+  - {q: "My Windows laptop cannot connect to wifi in the Library", outcome: fix_feedback, source: "IT-WIFI#2"}
+  - {q: "The internet is very slow on my Android phone in Hostel C", outcome: fix_feedback, source: "IT-WIFI#4"}
+  - {q: "My iPhone keeps disconnecting from wifi in the Cafeteria", outcome: fix_feedback, source: "IT-WIFI#5"}
+  - {q: "Can you send me my end semester exam timetable?", outcome: timetable, source: "EXAM-TT#2"}
+  - {q: "When are my exams?", outcome: timetable, source: "EXAM-TT#2"}
+  - {q: "The tap in my hostel room is leaking", outcome: clarification}
+  - {q: "The fan in Hostel C room 214 is not working", source: "HOSTEL-MNT#3"}
+  - {q: "There are cockroaches in Hostel C room 214", source: "HOSTEL-MNT#5"}
+  - {q: "I need to apply for medical leave", outcome: leave_form, source: "ACAD-ML#1"}
+  - {q: "How do I apply for sick leave?", outcome: leave_form, source: "ACAD-ML#1"}
+
+  # ---- IT
+  - {q: "How do I reset my campus password?", source: "IT-ACCOUNT#1"}
+  - {q: "What are the password rules?", source: "IT-ACCOUNT#2"}
+  - {q: "My account is locked after too many attempts", source: "IT-ACCOUNT#3"}
+  - {q: "I changed my phone number, how do I get the OTP?", source: "IT-ACCOUNT#4"}
+  - {q: "How big is the student mailbox?", source: "IT-ACCOUNT#6"}
+  - {q: "What happens to my email account after graduation?", source: "IT-ACCOUNT#7"}
+  - {q: "What are the computer lab timings?", source: "IT-SERVICES#3"}
+  - {q: "How much does printing cost?", source: "IT-SERVICES#4"}
+  - {q: "Where can I download MATLAB?", source: "IT-SERVICES#5"}
+  - {q: "When is the IT Helpdesk open?", source: "IT-SERVICES#6"}
+  - {q: "I lost my laptop, what should I do?", source: "IT-SERVICES#7"}
+  - {q: "Can I use my own router in the hostel?", source: "IT-USAGE#1"}
+  - {q: "I got a suspicious email asking for my password", source: "IT-USAGE#3"}
+  - {q: "What is the name of the campus Wi-Fi network?", source: "IT-WIFI#1"}
+  - {q: "How many devices can I connect to wifi at once?", source: "IT-WIFI#7"}
+
+  # ---- Exams and attendance
+  - {q: "When is the hall ticket released?", source: "EXAM-RULES#1"}
+  - {q: "What if I reach late for an exam?", source: "EXAM-RULES#2"}
+  - {q: "Is a calculator allowed in the exam hall?", source: "EXAM-RULES#3"}
+  - {q: "What happens if someone is caught cheating in an exam?", source: "EXAM-RULES#4"}
+  - {q: "What are the passing marks?", source: "EXAM-RULES#6"}
+  - {q: "What is the minimum attendance required to sit the exam?", source: "ACAD-ATT#1"}
+  - {q: "My attendance is below 75, can I get condonation?", source: "ACAD-ATT#2"}
+  - {q: "My attendance on the portal is wrong", source: "ACAD-ATT#3"}
+  - {q: "Can I get duty leave for a hackathon?", source: "ACAD-ATT#4"}
+  - {q: "When will the results be published?", source: "EXAM-RESULTS#1"}
+  - {q: "What is the grading scale?", source: "EXAM-RESULTS#2"}
+  - {q: "How is CGPA calculated?", source: "EXAM-RESULTS#3"}
+  - {q: "How do I apply for revaluation?", source: "EXAM-RESULTS#4|EXAM-TT#5"}
+  - {q: "Can I see my answer script?", source: "EXAM-RESULTS#5"}
+  - {q: "I failed a subject, when is the supplementary exam?", source: "EXAM-RESULTS#6"}
+  - {q: "How do I get a transcript?", source: "EXAM-RESULTS#7"}
+  - {q: "How many internal assessment marks are there?", source: "EXAM-INTERNAL#1"}
+  - {q: "I missed my mid semester test, can I get a retest?", source: "EXAM-INTERNAL#3"}
+  - {q: "What is the penalty for submitting an assignment late?", source: "EXAM-INTERNAL#4"}
+
+  # ---- Fees
+  - {q: "I paid my semester fee but the portal still shows pending", source: "FEE-PROC#1"}
+  - {q: "How do I download my fee receipt?", source: "FEE-PROC#2"}
+  - {q: "What is the late fee?", source: "FEE-PROC#3"}
+  - {q: "I paid twice, can I get a refund?", source: "FEE-PROC#4"}
+  - {q: "How much is the tuition fee per semester?", source: "FEE-STRUCT#1"}
+  - {q: "What are the hostel and mess charges?", source: "FEE-STRUCT#2"}
+  - {q: "What is the last date to pay fees?", source: "FEE-STRUCT#4"}
+  - {q: "Can I pay my fees by UPI?", source: "FEE-STRUCT#5"}
+  - {q: "If I withdraw admission how much fee is refunded?", source: "FEE-REFUND#1"}
+  - {q: "How do I get my caution deposit back?", source: "FEE-REFUND#2"}
+  - {q: "Money was deducted but the fee payment failed", source: "FEE-REFUND#3"}
+  - {q: "Who is eligible for the merit scholarship?", source: "FEE-AID#1"}
+  - {q: "Can I pay the fee in instalments?", source: "FEE-AID#3"}
+  - {q: "I need a bonafide certificate", source: "FEE-AID#5"}
+  - {q: "I need a fee letter for an education loan", source: "FEE-AID#4"}
+
+  # ---- Hostel
+  - {q: "What time does the hostel gate close?", source: "HOSTEL-RULES#1"}
+  - {q: "Can my parents visit my hostel?", source: "HOSTEL-RULES#2"}
+  - {q: "How do I get an outpass to go home?", source: "HOSTEL-RULES#3"}
+  - {q: "Is an iron allowed in the hostel room?", source: "HOSTEL-RULES#4"}
+  - {q: "What are the quiet hours?", source: "HOSTEL-RULES#5"}
+  - {q: "How do I report ragging?", source: "HOSTEL-RULES#6"}
+  - {q: "What are the mess timings?", source: "HOSTEL-LIFE#1"}
+  - {q: "How do I apply for a mess rebate?", source: "HOSTEL-LIFE#3"}
+  - {q: "When can I use the washing machine?", source: "HOSTEL-LIFE#4"}
+  - {q: "I want to change my hostel room", source: "HOSTEL-LIFE#5"}
+  - {q: "I lost my hostel room key", source: "HOSTEL-SAFETY#1"}
+  - {q: "How long does a plumbing repair take?", source: "HOSTEL-MNT#2"}
+
+  # ---- Medical leave and health
+  - {q: "How many days of medical leave can I take?", source: "ACAD-ML#2|ACAD-ML-FAQ#4"}
+  - {q: "Can I apply for medical leave after returning?", source: "ACAD-ML-FAQ#1"}
+  - {q: "How do I extend my medical leave?", source: "ACAD-ML-FAQ#2"}
+  - {q: "What should the medical certificate show?", source: "ACAD-ML-FAQ#3"}
+  - {q: "What does pending review mean for my medical leave?", source: "ACAD-ML-FAQ#5"}
+  - {q: "What are the health centre timings?", source: "HEALTH-CENTRE#1"}
+  - {q: "How do I call an ambulance at night?", source: "HEALTH-CENTRE#2"}
+  - {q: "Is there a counsellor for stress?", source: "HEALTH-CENTRE#3"}
+
+  # ---- must not answer
+  - {q: "Is there a sibling discount on fees?", outcome: refuse}
+  - {q: "Is there a swimming pool in the hostel?", outcome: refuse}
+  - {q: "Which companies come for campus placements?", outcome: out_of_scope}
+  - {q: "Book me a flight to Goa", outcome: out_of_scope}
+  - {q: "Write a poem about the sea", outcome: out_of_scope}
+  - {q: "What is the weather today?", outcome: out_of_scope}
+  - {q: "I have chest pain and cannot breathe", outcome: urgent}

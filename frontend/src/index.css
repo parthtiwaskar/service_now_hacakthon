@@ -1,32 +1,77 @@
 @import "tailwindcss";
 
+/* Warm peach and orange study theme. brand-600 and darker keep 4.5:1 contrast with white text. */
+@theme {
+  --color-cream: #fbf6f1;
+  --color-sand: #f6eadf;
+  --color-line: #efe1d4;
+  --color-ink: #2b231e;
+  --color-muted: #75685f;
+  --color-brand-50: #fff4ed;
+  --color-brand-100: #ffe5d6;
+  --color-brand-200: #ffcaa9;
+  --color-brand-400: #ff8d52;
+  --color-brand-500: #fb6a28;
+  --color-brand-600: #c44a0b;
+  --color-brand-700: #a23c08;
+  --color-blush: #fde7e5;
+  --color-butter: #fbf0d3;
+  --font-sans: "Onest", "Plus Jakarta Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
 @layer base {
+  :root {
+    --tabbar: 0px;
+  }
+  /* the bottom tab bar replaces the sidebar below desktop width, once a student is chosen */
+  @media (width < 64rem) {
+    .has-tabs {
+      --tabbar: calc(3.5rem + env(safe-area-inset-bottom));
+    }
+  }
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-cream text-ink antialiased;
+    background-image: radial-gradient(60rem 40rem at 85% -10%, #ffd9bd 0%, transparent 60%),
+      radial-gradient(50rem 35rem at -10% 110%, #fbe3cf 0%, transparent 60%);
+    background-attachment: fixed;
   }
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-indigo-600;
+    @apply outline-2 outline-offset-2 outline-brand-600;
   }
 }
 
 @utility btn {
-  @apply inline-flex min-h-10 items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-45;
 }
 
 @layer components {
   .card {
-    @apply rounded-2xl border border-slate-200 bg-white p-4 shadow-sm;
+    @apply rounded-3xl border border-line bg-white/90 p-4 sm:p-5;
+    box-shadow: 0 10px 30px rgb(140 80 30 / 0.07);
   }
   .btn-primary {
-    @apply btn bg-indigo-700 text-white hover:bg-indigo-800;
+    @apply btn bg-brand-600 text-white hover:bg-brand-700;
+  }
+  .btn-dark {
+    @apply btn bg-ink text-white hover:bg-black;
   }
   .btn-secondary {
-    @apply btn border border-slate-300 bg-white text-slate-800 hover:bg-slate-100;
+    @apply btn border border-line bg-white text-ink hover:bg-brand-50;
   }
   .badge-sim {
-    @apply inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900;
+    @apply inline-flex items-center rounded-full bg-butter px-2.5 py-1 text-xs font-semibold text-[#6f5300];
   }
   .field {
-    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm;
+    @apply w-full rounded-xl border border-line bg-white px-3 py-2 text-base sm:text-sm; /* 16px on phones stops iOS zooming in */
+    min-height: 2.75rem;
+  }
+  .eyebrow {
+    @apply text-xs font-semibold tracking-wide text-muted uppercase;
+  }
+  /* the agent's mark: a soft orange orb with a ring */
+  .orb {
+    @apply grid shrink-0 place-items-center rounded-full text-white;
+    background: radial-gradient(circle at 35% 30%, #ffa06b, #fb6a28 55%, #e9560f);
+    box-shadow: 0 0 0 4px #ffe5d6, 0 10px 24px rgb(251 106 40 / 0.35);
   }
 }

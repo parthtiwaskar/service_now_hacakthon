@@ -18,9 +18,9 @@ function Body({ text }: { text: string }) {
               <table className="w-full text-left text-sm">
                 <tbody>
                   {rows.map((row, r) => (
-                    <tr key={r} className={r === 0 ? "bg-slate-100 font-semibold" : ""}>
+                    <tr key={r} className={r === 0 ? "bg-sand font-semibold" : ""}>
                       {row.map((cell, c) => (
-                        <td key={c} className="border border-slate-200 px-2 py-1">
+                        <td key={c} className="border border-line px-2 py-1">
                           {cell.trim()}
                         </td>
                       ))}
@@ -64,8 +64,8 @@ export default function Policy() {
   }, [doc, hash]);
 
   return (
-    <div className="space-y-4">
-      <button className="text-sm text-indigo-800 underline" onClick={() => navigate(-1)}>
+    <div className="mx-auto w-full max-w-3xl space-y-4">
+      <button className="text-sm text-brand-600 underline" onClick={() => navigate(-1)}>
         ← Back
       </button>
       {error && <p role="alert" className="text-red-700">{error}</p>}
@@ -73,7 +73,7 @@ export default function Policy() {
         <article className="space-y-3">
           <header>
             <h1 className="text-xl font-bold">{doc.title}</h1>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-muted">
               Version {doc.version} · {doc.issuing_office} · Effective {doc.effective_from} to {doc.effective_to}
             </p>
             <p className="mt-1 flex flex-wrap gap-2">
@@ -85,10 +85,10 @@ export default function Policy() {
             <section
               key={s.section}
               id={`section-${s.section}`}
-              className={`card space-y-2 ${hash === `#section-${s.section}` ? "border-indigo-500 ring-2 ring-indigo-300" : ""}`}
+              className={`card space-y-2 ${hash === `#section-${s.section}` ? "border-brand-500 ring-2 ring-brand-200" : ""}`}
             >
               <h2 className="font-semibold">
-                {s.section}. {s.title} <span className="text-xs font-normal text-slate-500">page {s.page}</span>
+                {s.section}. {s.title} <span className="text-xs font-normal text-muted">page {s.page}</span>
               </h2>
               <Body text={s.text} />
             </section>

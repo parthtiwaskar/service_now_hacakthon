@@ -43,8 +43,9 @@ export default function LeaveForm({ form, errors, busy, onSubmit }: Props) {
         onSubmit(values);
       }}
     >
-      <h2 className="font-bold">Medical leave application (demo)</h2>
-      <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-950">
+      <p className="eyebrow">Your input is needed</p>
+      <h2 className="text-lg font-bold">Medical leave application (demo)</h2>
+      <p className="rounded-2xl bg-butter px-3 py-2 text-sm text-[#6f5300]">
         Do not enter real health information. This form never asks for a diagnosis or reason.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -59,14 +60,15 @@ export default function LeaveForm({ form, errors, busy, onSubmit }: Props) {
           {error("leave_to")}
         </label>
       </div>
-      <button type="button" className="text-sm text-indigo-800 underline" onClick={() => set({ leave_from: isoDay(-4), leave_to: isoDay(-2) })}>
+      <button type="button" className="min-h-11 text-left text-sm text-brand-600 underline" onClick={() => set({ leave_from: isoDay(-4), leave_to: isoDay(-2) })}>
         Use sample dates (up to {form.max_days} days allowed)
       </button>
       <fieldset>
         <legend className="text-sm font-medium">Courses affected</legend>
         {form.courses.map((c) => (
-          <label key={c.code} className="flex items-center gap-2 text-sm">
+          <label key={c.code} className="flex min-h-11 items-center gap-3 text-sm">
             <input
+              className="size-5 shrink-0 accent-brand-600"
               type="checkbox"
               checked={values.courses.includes(c.code)}
               onChange={(e) =>
@@ -82,8 +84,8 @@ export default function LeaveForm({ form, errors, busy, onSubmit }: Props) {
         <p className="text-sm font-medium">Attachment</p>
         {values.attachment_id ? (
           <p className="text-sm">
-            📄 {form.attachment.label}{" "}
-            <button type="button" className="text-indigo-800 underline" onClick={() => set({ attachment_id: "" })}>
+            {form.attachment.label}{" "}
+            <button type="button" className="text-brand-600 underline" onClick={() => set({ attachment_id: "" })}>
               Remove
             </button>
           </p>
@@ -95,14 +97,14 @@ export default function LeaveForm({ form, errors, busy, onSubmit }: Props) {
         {error("attachment_id")}
       </div>
       <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" className="mt-1" checked={values.demo_declaration} onChange={(e) => set({ demo_declaration: e.target.checked })} />
+        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-brand-600" checked={values.demo_declaration} onChange={(e) => set({ demo_declaration: e.target.checked })} />
         I confirm this application uses demo data only.
       </label>
       {error("demo_declaration")}
-      <button type="submit" className="btn-primary" disabled={busy || !ready}>
+      <button type="submit" className="btn-primary w-full sm:w-auto" disabled={busy || !ready}>
         Submit demo application
       </button>
-      {!ready && <p className="text-xs text-slate-600">Fill in the dates, courses, attachment and confirmation to submit.</p>}
+      {!ready && <p className="text-xs text-muted">Fill in the dates, courses, attachment and confirmation to submit.</p>}
     </form>
   );
 }

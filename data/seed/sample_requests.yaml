@@ -10,3 +10,23 @@ requests:
     kind: ticket
     statuses: [submitted, acknowledged, in_progress, completed_simulated]
     details: {device: windows, location: Library, symptom: keeps_dropping}
+  - student_id: AIT-DEMO-001
+    category: hostel
+    kind: ticket
+    statuses: [submitted, acknowledged, in_progress, completed_simulated]
+    details: {building: Hostel C, room: "214", issue_type: furniture, description: Study chair leg is broken}
+  - student_id: AIT-DEMO-004
+    category: it_wifi
+    kind: ticket
+    statuses: [submitted, acknowledged]
+    details: {device: android, location: Hostel A, symptom: no_internet}
+  - student_id: AIT-DEMO-005
+    category: hostel
+    kind: ticket
+    statuses: [submitted]
+    details: {building: Hostel B, room: "112", issue_type: plumbing, description: Washroom drain is blocked}
+  - student_id: AIT-DEMO-007
+    category: hostel
+    kind: ticket
+    statuses: [submitted, acknowledged, in_progress]
+    details: {building: Hostel C, room: "109", issue_type: cleaning, description: Pest control needed near the window}

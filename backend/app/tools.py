@@ -29,7 +29,7 @@ TOOLS = {
         Tool("record_troubleshooting_outcome", "Record that troubleshooting fixed the problem.", ("it_wifi",), domain.NoArgs),
         Tool("create_facilities_request", "Submit a demo hostel maintenance request.", ("hostel",), domain.FacilitiesArgs),
         Tool("submit_medical_leave", "Submit the validated demo medical leave application.", ("medical_leave",), domain.NoArgs),
-        Tool("email_information", "Email the cited information to the student.", ("exams", "fees"), domain.EmailInfoArgs),
+        Tool("email_information", "Email the cited information to the student.", tuple(domain.CATEGORY_LABELS), domain.EmailInfoArgs),
     ]
 }
 
@@ -45,6 +45,8 @@ def allowed_tools(state: dict) -> list[str]:
     slots = state.get("slots", {})
     complete = all(slots.get(s) is not None for s in domain.REQUIRED_SLOTS.get(category, []))
     verified = bool(state.get("answer"))
+    if state.get("intent") == "information":  # a question can only ever lead to an optional email
+        return ["email_information"] if verified and flags.get("email_requested") else []
     if category == "it_wifi" and flags.get("troubleshooting_shown") and complete:
         if flags.get("fixed") is False:
             return ["create_it_request"]
@@ -98,7 +100,7 @@ class ToolRunner:
 
         student = knowledge.students()[state["student_id"]]
         department = knowledge.departments_by_category()[category]
-        kind = domain.KIND_BY_CATEGORY[category]
+        kind = "information" if name == "email_information" else domain.KIND_BY_CATEGORY[category]
         if name == "submit_medical_leave":
             details = dict(state["leave"])
         elif name == "create_facilities_request":
@@ -111,7 +113,7 @@ class ToolRunner:
         status = domain.STATUS_FLOW[kind][0]
         request, _ = self.store.create_request(
             idempotency_key=_key(state["conversation_id"], state.get("issue_seq", 1), name, details),
-            reference_prefix=domain.REFERENCE_PREFIX[category],
+            reference_prefix="INFO" if kind == "information" else domain.REFERENCE_PREFIX[category],
             year=self.settings.today().year,
             student_id=student["id"],
             conversation_id=state["conversation_id"],
@@ -204,18 +206,18 @@ def render_email(request: dict, template: str, student: dict, state: dict | None
         if k not in ("citation_ids", "topic") or request["kind"] != "information"
     )
     if template == "new_request":
-        subject = f"[DEMO] New {category.lower()} request {reference}"
+        subject = f"[DEMO] New {domain.REQUEST_NOUNS[request['category']]} request {reference}"
         body = f"Student: {student['name']} ({student['id']})\n{details}"
     elif template == "receipt":
         subject = f"[DEMO] Received: {reference}"
-        body = (f"Hello {student['name']},\nYour demo {category.lower()} request was submitted.\nReference: {reference}\n"
+        body = (f"Hello {student['name']},\nYour demo {domain.REQUEST_NOUNS[request['category']]} request was submitted.\nReference: {reference}\n"
                 f"Status: {domain.STATUS_LABELS[status]}\n\nSubmitting does not mean the matter is resolved or decided.")
     elif template == "status":
         subject = f"[DEMO] Update on {reference}: {domain.STATUS_LABELS[status]}"
         body = f"Hello {student['name']},\nA simulated status change was recorded.\nReference: {reference}\nStatus: {domain.STATUS_LABELS[status]}"
     else:
         lines = []
-        for block in (state or {}).get("blocks", []):
+        for block in (state or {}).get("answer_blocks", []):  # saved, so a later "email this" still has the text
             if block["kind"] == "text":
                 lines.append(block["text"])
             elif block["kind"] == "steps":

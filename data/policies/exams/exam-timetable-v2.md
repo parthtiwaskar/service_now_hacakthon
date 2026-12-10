@@ -51,3 +51,54 @@ Current end semester examination timetable for B.Tech ME, Semester 7.
 ## 5. Revaluation
 <!-- tags: general, revaluation | routes_to: exam_cell -->
 A revaluation application can be filed within 10 days of the result being published. The revaluation fee is 500 demo credits per course. Filing does not guarantee any change in marks.
+
+<!-- page: 3 -->
+## 6. Timetable B.Tech CSE Semester 3
+<!-- tags: timetable, cse, sem3 | routes_to: exam_cell -->
+Current end semester examination timetable for B.Tech CSE, Semester 3.
+
+| Date | Time | Course | Room |
+|---|---|---|---|
+| 2027-01-11 | 14:00 to 17:00 | CS301 Data Structures | Hall 4 |
+| 2027-01-15 | 14:00 to 17:00 | CS302 Digital Logic | Hall 4 |
+| 2027-01-19 | 14:00 to 17:00 | MA302 Discrete Mathematics | Hall 1 |
+
+## 7. Timetable B.Tech ECE Semester 5
+<!-- tags: timetable, ece, sem5 | routes_to: exam_cell -->
+Current end semester examination timetable for B.Tech ECE, Semester 5.
+
+| Date | Time | Course | Room |
+|---|---|---|---|
+| 2027-01-13 | 10:00 to 13:00 | EC501 Digital Signal Processing | Hall 5 |
+| 2027-01-16 | 10:00 to 13:00 | EC502 Microcontrollers | Hall 5 |
+| 2027-01-20 | 10:00 to 13:00 | EC503 Control Systems | Hall 4 |
+
+## 8. Timetable B.Tech ME Semester 5
+<!-- tags: timetable, me, sem5 | routes_to: exam_cell -->
+Current end semester examination timetable for B.Tech ME, Semester 5.
+
+| Date | Time | Course | Room |
+|---|---|---|---|
+| 2027-01-12 | 14:00 to 17:00 | ME501 Dynamics of Machinery | Hall 3 |
+| 2027-01-15 | 14:00 to 17:00 | ME502 Fluid Machines | Hall 3 |
+| 2027-01-18 | 14:00 to 17:00 | ME503 Metrology | Hall 5 |
+
+## 9. Timetable B.Tech CIVIL Semester 5
+<!-- tags: timetable, civil, sem5 | routes_to: exam_cell -->
+Current end semester examination timetable for B.Tech CIVIL, Semester 5.
+
+| Date | Time | Course | Room |
+|---|---|---|---|
+| 2027-01-14 | 14:00 to 17:00 | CE501 Structural Analysis | Hall 5 |
+| 2027-01-18 | 14:00 to 17:00 | CE502 Geotechnical Engineering | Hall 4 |
+| 2027-01-22 | 14:00 to 17:00 | CE503 Transportation Engineering | Hall 1 |
+
+## 10. Timetable B.Tech CSE Semester 7
+<!-- tags: timetable, cse, sem7 | routes_to: exam_cell -->
+Current end semester examination timetable for B.Tech CSE, Semester 7.
+
+| Date | Time | Course | Room |
+|---|---|---|---|
+| 2027-01-12 | 10:00 to 13:00 | CS701 Distributed Systems | Hall 2 |
+| 2027-01-16 | 10:00 to 13:00 | CS702 Machine Learning | Hall 2 |
+| 2027-01-22 | 10:00 to 13:00 | CS703 Information Security | Hall 3 |

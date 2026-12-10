@@ -1,0 +1,27 @@
+# SYNTHETIC second wordings. First run, before any tuning on them: 14 of 24 passed (rule-based mock mode).
+# The gaps were then fixed, so this file is now a regression check and no longer a fair accuracy estimate.
+questions:
+  - {q: "wifi dead on my macbook in academic block a", outcome: fix_feedback, source: "IT-WIFI#3"}
+  - {q: "send my datesheet", outcome: timetable, source: "EXAM-TT#2"}
+  - {q: "bulb fused in Hostel C room 214", source: "HOSTEL-MNT#3"}
+  - {q: "want to take leave because I am unwell", outcome: leave_form, source: "ACAD-ML#1"}
+  - {q: "can't remember my login password", source: "IT-ACCOUNT#1"}
+  - {q: "till what time can I sit in the computer lab", source: "IT-SERVICES#3"}
+  - {q: "how many free pages can I print", source: "IT-SERVICES#4"}
+  - {q: "admit card kab milega, when can I download it", source: "EXAM-RULES#1"}
+  - {q: "are smart watches ok during the paper", source: "EXAM-RULES#3|EXAM-TT#1"}
+  - {q: "short attendance, will I be detained?", source: "ACAD-ATT#2"}
+  - {q: "I think my paper was checked wrongly, can it be rechecked?", source: "EXAM-RESULTS#4|EXAM-TT#5"}
+  - {q: "how to convert cgpa to percentage", source: "EXAM-RESULTS#3"}
+  - {q: "deadline for paying semester fees", source: "FEE-STRUCT#4"}
+  - {q: "can fees be paid in two parts", source: "FEE-AID#3"}
+  - {q: "proof that I am a student here, how to get it", source: "FEE-AID#5"}
+  - {q: "how late can I come back to the hostel on saturday", source: "HOSTEL-RULES#1"}
+  - {q: "are electric kettles permitted", source: "HOSTEL-RULES#4"}
+  - {q: "when is dinner served", source: "HOSTEL-LIFE#1"}
+  - {q: "my roommate and I do not get along, can I move", source: "HOSTEL-LIFE#5"}
+  - {q: "locked out because I misplaced my key", source: "HOSTEL-SAFETY#1"}
+  - {q: "do I need to tell my professors about my sick leave", source: "ACAD-ML-FAQ#6"}
+  - {q: "is the doctor available in the evening", source: "HEALTH-CENTRE#1"}
+  - {q: "Do you have a gym membership?", outcome: refuse|out_of_scope}
+  - {q: "who won the cricket match", outcome: out_of_scope}

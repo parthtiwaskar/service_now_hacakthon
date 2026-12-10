@@ -21,7 +21,7 @@ def records(chunks) -> list[dict]:
     return [
         {
             "_id": c.id,
-            "chunk_text": f"{c.title}. {c.section_title}.\n{c.text}",
+            "chunk_text": "\n".join([f"{c.title}. {c.section_title}.", c.text, ", ".join(c.keywords)]).strip(),
             "category": c.category,
             "doc_id": c.doc_id,
             "version": c.version,

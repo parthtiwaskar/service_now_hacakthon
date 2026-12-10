@@ -18,19 +18,61 @@ from .retriever import tokenize
 
 CATEGORY_PATTERNS = {
     # order matters: it breaks ties
-    "medical_leave": [(r"medical leave|sick leave", 6), (r"leave application|apply (for )?(a )?leave", 4),
-                      (r"hospitali[sz]ed", 3), (r"\bmedical\b", 2), (r"\battendance\b", 1)],
-    "it_wifi": [(r"wi-?fi", 3), (r"aurelia-student", 3), (r"\binternet\b", 2), (r"\bnetwork\b", 2), (r"\bconnect", 1)],
-    "fees": [(r"\bfees?\b", 3), (r"\bpayment\b|\bpaid\b", 2), (r"\breceipt\b", 2), (r"\brefund\b|\btuition\b", 2)],
-    "exams": [(r"\bexam", 3), (r"timetable|date ?sheet", 3), (r"hall ticket", 3), (r"revaluation", 4)],
+    "medical_leave": [(r"medical leave|sick leave", 6), (r"leave application|apply (for )?(a )?leave|take leave", 4),
+                      (r"hospitali[sz]ed", 7), (r"\bunwell\b", 3), (r"medical certificate|health cent|ambulance|counsell?|\bdoctor\b|health insurance", 4),
+                      (r"\bmedical\b|\bsick\b|\bstress\b", 2)],
+    "it_wifi": [(r"wi-?fi", 3), (r"aurelia-student", 3), (r"\binternet\b", 2), (r"\bnetwork\b", 2), (r"\bconnect", 1),
+                (r"password|\botp\b|two[- ]step|\blog ?in\b|account (is )?(locked|blocked)", 3),
+                (r"\bemail account\b|\bmailbox\b|campus (e-?)?mail|suspicious|phishing|scam", 4),
+                (r"computer lab|\bprint|software|matlab|helpdesk|\blaptop\b|\brouter\b|hotspot|torrent|learning platform|\blms\b", 3)],
+    "fees": [(r"\bfees?\b", 3), (r"\bpayment\b|\bpaid\b|\bpaying\b", 2), (r"\breceipt\b", 2), (r"\brefund|\btuition\b", 2),
+             (r"(hostel|mess)[a-z ]* (charges|fees?)\b", 4), (r"proof .*student|\bcertificate\b|scholarship|instal+ment|bonafide|caution|education loan|deducted|\bupi\b|\bcharges\b|withdraw", 3)],
+    "exams": [(r"\bexam", 3), (r"timetable|date ?sheet", 3), (r"hall ticket|admit card", 3), (r"revaluation|rechecked|answer (script|sheet)", 4),
+              (r"attendance|condonation|detained|duty leave", 3), (r"\bresults?\b|grading|\bgrades?\b|c?s?gpa|transcript|backlog|supplementary", 3),
+              (r"mid ?sem|internal|assignment|calculator|passing marks|cheating|\bpaper\b", 3)],
     "hostel": [(r"\bhostel\b", 2), (r"\btap\b|\bleak|\bplumb|\bgeyser\b|\bflush\b|\bdrain\b", 3),
                (r"\bfan\b|\bbulb\b|\bsocket\b|\blights?\b", 3), (r"\bbed\b|\bchair\b|\bdoor\b|\bwindow\b|\bcupboard\b", 3),
-               (r"cockroach|\bpests?\b", 3), (r"maintenance|\brepair", 3), (r"\bbroken\b|\bmy room\b|\bwater\b|\bclean", 2)],
+               (r"cockroach|\bpests?\b", 3), (r"maintenance|\brepair", 3), (r"\bbroken\b|\bmy room\b|\bwater\b|\bclean", 2),
+               (r"\bmess\b|curfew|visitor|parents visit|laundry|washing machine|warden|outpass|room ?mate|room key|ragging|quiet hours|kettle|\biron\b|heater", 3),
+               (r"\bgate\b|\bdinner\b|\blunch\b|\bbreakfast\b|\bkey\b", 2)],
 }
+# A question asks about something. Anything else is treated as a report or a request.
+QUESTION = (r"^(what|when|where|which|who|how|is|are|am|does|do|did|will|would|should|may|till|until)\b"
+            r"|^can (i|my|we|the|fees?)\b|^could i\b|\?\s*$")
+WANTS_LEAVE = r"\b(need|want|apply|applying|submit|request|file|take|approve|mark)\b|hospitali[sz]ed|\b(i am|i'm|i was) (sick|unwell|ill)"
+LEAVE_DETAIL = r"after (return|coming back)|\bextend|how many|how long|certificate (should|must)|pending review|status of|do i need"
+FAULT = (r"not working|isn'?t working|doesn'?t work|stopped|\bleak|broken|damaged|blocked|clogged|fused|no (water|power|light)|"
+         r"cockroach|\bpests?\b|\brats?\b|\bsparking\b|\bnoisy\b|\bnoise\b from|needs? (repair|cleaning|fixing)|please (fix|repair|clean)|"
+         r"(can|could) (you|someone)|dirty")
+TIMETABLE = r"time ?table|date ?sheet|exam (dates?|schedule)|when (are|is) (my |the )?(end sem[a-z]* )?exams?\b|my exams?$"
+
+
+def classify_intent(category: str, low: str) -> str:
+    question = bool(re.search(QUESTION, low))
+    if category == "it_wifi":
+        wifi = re.search(r"wi-?fi|\binternet\b|\bnetwork\b|aurelia-student", low)
+        symptom = _first(SYMPTOM_PATTERNS, low)
+        return "action" if wifi and (symptom or not question) else "information"
+    if category == "hostel":
+        fault = re.search(FAULT, low) and not re.search(r"^(what|when|where|which|who|how|is there|are there|does|do i)\b", low)
+        return "action" if fault else "information"
+    if category == "medical_leave":
+        wants = re.search(WANTS_LEAVE, low) or re.search(r"how (do|can) i apply", low)
+        about_leave = re.search(r"leave|hospitali[sz]ed|unwell", low)
+        return "action" if wants and about_leave and not re.search(LEAVE_DETAIL, low) else "information"
+    if category == "exams":
+        return "action" if re.search(TIMETABLE, low) else "information"
+    if category == "fees":
+        statement = _first(TOPIC_PATTERNS, low) and not question
+        vague = re.search(r"\b(a|have|got) .*(fee )?(question|query|doubt|issue|problem)\b", low)
+        return "action" if statement or vague else "information"
+    return "action"
+
+
 DEVICE_PATTERNS = {"windows": r"\bwindows\b|\bwin ?1[01]\b", "mac": r"\bmac(book)?\b", "android": r"android|samsung|\bpixel\b|oneplus",
                    "ios": r"iphone|ipad|\bios\b", "linux": r"linux|ubuntu|fedora"}
 SYMPTOM_PATTERNS = {"no_internet": r"no internet|connected but", "slow": r"\bslow", "keeps_dropping": r"drop|disconnect|keeps cutting",
-                    "cannot_connect": r"not working|isn'?t working|doesn'?t work|stopped working|can'?t connect|cannot connect|won'?t connect|unable to connect|not connecting|\bdown\b"}
+                    "cannot_connect": r"not working|isn'?t working|doesn'?t work|stopped working|\bdead\b|can'?t connect|cannot connect|won'?t connect|unable to connect|not connecting|\bdown\b"}
 ISSUE_PATTERNS = {"plumbing": r"\btap\b|\bleak|\bpipe\b|\bwater\b|\bflush\b|toilet|geyser|\bdrain\b",
                   "electrical": r"\bfan\b|\blights?\b|\bbulb\b|\bsocket\b|\bswitch\b|\bpower\b|electric",
                   "furniture": r"\bbed\b|\bchair\b|\btable\b|\bdoor\b|\bwindow\b|cupboard|\block\b",
@@ -78,6 +120,7 @@ class MockLLM:
             best = category
         elif scores[best] < 2:
             best = "out_of_scope"
+        intent = "action" if clarifying and best == category else classify_intent(best, low)
         asked = missing if clarifying and best == category else []
 
         slots: dict = {}
@@ -105,6 +148,7 @@ class MockLLM:
 
         return {
             "category": best,
+            "intent": intent,
             "other_categories": [n for n, s in scores.items() if s >= 3 and n != best],
             "urgent": False,
             "fixed": parse_fix_reply(low) if phase == "awaiting_fix_feedback" else None,
@@ -114,22 +158,21 @@ class MockLLM:
     def rewrite(self, category: str, query: str) -> str:
         return f"{domain.CATEGORY_LABELS[category]} {query}"
 
-    def synthesize(self, *, question: str, category: str, slots: dict, evidence: list[Chunk]) -> dict:
+    def synthesize(self, *, question: str, category: str, slots: dict, evidence: list[Chunk], intent: str = "action") -> dict:
         def tagged(*tags: str) -> list[Chunk]:
             return [c for c in evidence if set(tags) <= set(c.tags)]
 
         picks: list[tuple[Chunk, int]] = []  # (chunk, number of prose sentences to use)
-        if category == "it_wifi":
+        if intent == "information":
+            picks = [(c, 4) for c in evidence[:1]]  # the retriever has already ranked the best section first
+        elif category == "it_wifi":
             picks = [(c, 1) for c in tagged(slots["device"])]
             if slots["symptom"] in ("slow", "keeps_dropping"):
                 picks += [(c, 2) for c in evidence if c.section_title.startswith("Slow")]
         elif category == "exams":
-            if "revaluation" in question.lower():
-                picks = [(c, 3) for c in tagged("revaluation")]
-            else:
-                program = slots["programme"].split()[-1].lower()
-                picks = [(c, 1) for c in tagged("timetable", program, f"sem{slots['semester']}")]
-                picks += [(c, 3) for c in evidence if c.section_title == "Examination instructions"]
+            program = slots["programme"].split()[-1].lower()
+            picks = [(c, 1) for c in tagged("timetable", program, f"sem{slots['semester']}")]
+            picks += [(c, 3) for c in evidence if c.section_title == "Examination instructions"]
         elif category == "fees":
             picks = [(c, 3) for c in (tagged(slots["topic"]) or evidence[:1])]
         elif category == "hostel":
@@ -244,6 +287,7 @@ class GroqLLM:
         }
         schema = _obj({
             "category": {"type": "string", "enum": categories},
+            "intent": {"type": "string", "enum": list(domain.INTENTS)},
             "other_categories": {"type": "array", "items": {"type": "string", "enum": categories}},
             "urgent": {"type": "boolean"},
             "fixed": {"type": ["boolean", "null"]},
@@ -251,6 +295,8 @@ class GroqLLM:
         })
         system = (
             "Classify a student support message and extract only details the student actually stated. Use null otherwise. "
+            "intent is 'information' when the student asks about rules, timings, charges or how something works, and "
+            "'action' when they report a fault to be fixed, ask for their exam timetable or want to apply for medical leave. "
             "urgent is true for risk to physical safety or wellbeing. fixed is only for a reply saying whether "
             "troubleshooting worked. If conversation.phase is awaiting_clarification, keep conversation.category unless "
             "the student clearly changed topic."
@@ -267,7 +313,7 @@ class GroqLLM:
                           {"category": category, "query": query}, "rewrite", _obj({"query": {"type": "string"}}))
         return data["query"][:300]
 
-    def synthesize(self, *, question: str, category: str, slots: dict, evidence: list[Chunk]) -> dict:
+    def synthesize(self, *, question: str, category: str, slots: dict, evidence: list[Chunk], intent: str = "action") -> dict:
         claim = _obj({"text": {"type": "string"}, "citation_ids": {"type": "array", "items": {"type": "string"}}})
         schema = _obj({"sentences": {"type": "array", "items": claim}, "steps": {"type": "array", "items": claim},
                        "limits": {"type": "string"}})

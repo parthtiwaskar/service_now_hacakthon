@@ -33,20 +33,21 @@ class Chunk:
     routes_to: tuple[str, ...]
     requires: tuple[str, ...]
     text: str
+    keywords: tuple[str, ...] = ()  # how students might phrase it; indexed, never quoted
 
     def active_on(self, day: date) -> bool:
         return self.effective_from <= day.isoformat() <= self.effective_to
 
     def to_dict(self) -> dict:
         data = asdict(self)
-        for key in ("tags", "routes_to", "requires"):
+        for key in ("tags", "routes_to", "requires", "keywords"):
             data[key] = list(data[key])
         return data
 
     @classmethod
     def from_dict(cls, data: dict) -> "Chunk":
         data = dict(data)
-        for key in ("tags", "routes_to", "requires"):
+        for key in ("tags", "routes_to", "requires", "keywords"):
             data[key] = tuple(data.get(key) or ())
         return cls(**{k: data[k] for k in cls.__dataclass_fields__})
 
@@ -95,6 +96,7 @@ def parse_policy(path: Path) -> list[Chunk]:
                 routes_to=tuple(current["meta"].get("routes_to", [])),
                 requires=tuple(current["meta"].get("requires", [])),
                 text=text,
+                keywords=tuple(current["meta"].get("keywords", [])),
             )
         )
 
@@ -116,7 +118,7 @@ def parse_policy(path: Path) -> list[Chunk]:
 
 @lru_cache
 def load_chunks() -> tuple[Chunk, ...]:
-    chunks = [c for p in sorted((DATA_DIR / "policies").glob("*.md")) for c in parse_policy(p)]
+    chunks = [c for p in sorted((DATA_DIR / "policies").rglob("*.md")) for c in parse_policy(p)]
     ids = [c.id for c in chunks]
     if len(ids) != len(set(ids)):
         raise ValueError("Duplicate chunk ids in data/policies")

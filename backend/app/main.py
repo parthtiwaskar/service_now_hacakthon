@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import domain, knowledge
 from .adapters.llm import LLMError
+from .agent.graph import markdown_table
 from .config import Settings, get_settings
 from .services import Services
 
@@ -63,7 +64,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         messages = store.messages(row["id"])
         from .tools import combined_delivery
 
-        delivery = combined_delivery(messages)
+        delivery = combined_delivery(messages) if messages else "none"
         return {
             "reference": row["reference"],
             "category": domain.CATEGORY_LABELS[row["category"]],
@@ -177,6 +178,32 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
              "subject": m["payload"]["subject"], "body": m["payload"]["body"], "created_at": m["created_at"]}
             for r in rows for m in store.messages(r["id"])
         ]
+
+    def current_chunks() -> list:
+        today, chunks = settings.today(), knowledge.load_chunks()
+        replaced = {c.supersedes for c in chunks if c.supersedes and c.active_on(today)}
+        return [c for c in chunks if c.active_on(today) and f"{c.doc_id}@{c.version}" not in replaced]
+
+    @app.get("/api/overview")
+    def overview(s: dict = Depends(student)):
+        """The student's upcoming exams, read from the current timetable."""
+        tags = {"timetable", s["programme"].split()[-1].lower(), f"sem{s['semester']}"}
+        section = next((c for c in current_chunks() if tags <= set(c.tags)), None)
+        table = markdown_table(section.text) if section else None
+        today = settings.today().isoformat()
+        exams = [dict(zip(("date", "time", "course", "room"), row)) for row in (table[1] if table else []) if row[0] >= today]
+        source = {"doc_id": section.doc_id, "version": section.version, "section": section.section} if section else None
+        return {"today": today, "exams": exams, "source": source}
+
+    @app.get("/api/policies")
+    def library():
+        documents: dict = {}
+        for c in current_chunks():
+            entry = documents.setdefault(c.doc_id, {
+                "doc_id": c.doc_id, "version": c.version, "title": c.title, "category": c.category,
+                "category_label": domain.CATEGORY_LABELS[c.category], "issuing_office": c.issuing_office, "sections": []})
+            entry["sections"].append({"section": c.section, "title": c.section_title})
+        return sorted(documents.values(), key=lambda d: (d["category"], d["title"]))
 
     @app.get("/api/policies/{doc_id}/{version}")
     def policy(doc_id: str, version: str):

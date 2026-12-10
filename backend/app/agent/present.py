@@ -34,6 +34,8 @@ def planned_action(state: dict) -> str:
         return "Ask for the missing details."
     if state.get("phase") == "stopped":
         return "No action taken."
+    if state.get("intent") == "information":
+        return "Email this information to you." if flags.get("email_requested") else "Answer your question. Emailing it to you is optional."
     if category == "it_wifi":
         if flags.get("fixed") is True:
             return "Record that troubleshooting worked."
@@ -62,6 +64,78 @@ def summary(state: dict) -> dict | None:
     return {"category": domain.CATEGORY_LABELS[category], "details": details, "planned_action": planned_action(state)}
 
 
+def progress(state: dict) -> list[dict]:
+    """What the agent actually did on this task, in student language. Derived only from workflow state."""
+
+    def step(key: str, label: str, status: str, detail: str = "") -> dict:
+        return {"key": key, "label": label, "status": status, "detail": detail}
+
+    category, stop = state.get("category"), state.get("stop_reason")
+    if stop == "urgent":
+        return [step("read", "Read your request", "done", "This may be urgent"),
+                step("act", "Take action", "stopped", "Nothing was done. Get help from a person now")]
+    if category not in domain.CATEGORY_LABELS:
+        return [step("read", "Read your request", "done", "Outside campus support"),
+                step("act", "Take action", "skipped", "No action taken")]
+
+    flags, slots = state.get("flags", {}), state.get("slots", {})
+    asked = state.get("intent") == "information" or bool(state.get("side"))
+    missing, result = state.get("missing_slots", []), state.get("action_result")
+    prompt = state.get("prompt", {}).get("type", "none")
+    citations = state.get("citations", [])
+    steps = [step("read", "Read your request", "done",
+                  f"{domain.CATEGORY_LABELS[category]} · {'a question' if asked else 'a task'}")]
+
+    if asked:
+        steps.append(step("details", "Collect details", "skipped", "A question needs none"))
+    elif missing:
+        steps.append(step("details", "Collect details", "waiting", "Need: " + ", ".join(domain.SLOT_LABELS[m].lower() for m in missing)))
+    elif category == "medical_leave":
+        done = flags.get("form_valid")
+        steps.append(step("details", "Collect details", "done" if done else "waiting",
+                          "Application form complete" if done else "Application form"))
+    else:
+        known = [domain.display_value(k, v) for k, v in slots.items() if k != "description"]
+        steps.append(step("details", "Collect details", "done", " · ".join(map(str, known))))
+
+    if stop in ("insufficient", "conflict", "unavailable"):
+        reason = {"insufficient": "No policy answers this", "conflict": "The policies disagree", "unavailable": "Could not search"}[stop]
+        steps += [step("search", "Search campus policy", "stopped", reason), step("check", "Check the answer", "skipped")]
+    else:
+        documents = len({c["doc_id"] for c in citations})
+        found = f"{len(citations)} section{'s' * (len(citations) != 1)} from {documents} document{'s' * (documents != 1)}"
+        steps.append(step("search", "Search campus policy", "done" if citations else "pending", found if citations else ""))
+        if stop == "unverified":
+            steps.append(step("check", "Check the answer", "stopped", "Could not confirm it"))
+        else:
+            checked = bool(state.get("answer"))
+            steps.append(step("check", "Check the answer", "done" if checked else "pending",
+                              "Matched against its sources" if checked else ""))
+
+    if result:
+        action = step("act", "Take action", "done", result_card(result)["headline"])
+    elif stop:
+        action = step("act", "Take action", "stopped", "Nothing was submitted")
+    elif prompt == "fix_feedback":
+        action = step("act", "Take action", "waiting", "Did the steps work?")
+    elif prompt == "leave_form":
+        action = step("act", "Take action", "waiting", "Send the form to submit")
+    elif prompt == "offer_email":
+        action = step("act", "Take action", "optional", "Can email this to you")
+    elif missing or state.get("phase") == "awaiting_clarification":
+        action = step("act", "Take action", "pending")
+    else:
+        action = step("act", "Take action", "skipped", "None needed")
+    steps.append(action)
+
+    delivery = (result or {}).get("delivery")
+    if delivery:
+        steps.append(step("email", "Send email", "stopped" if delivery == "failed" else "done", domain.DELIVERY_LABELS[delivery]))
+    else:
+        steps.append(step("email", "Send email", "pending" if action["status"] in ("pending", "waiting", "optional") else "skipped"))
+    return steps
+
+
 def response(state: dict) -> dict:
     blocks = list(state.get("blocks", []))
     others = [domain.CATEGORY_LABELS[c].lower() for c in state.get("other_categories", [])]
@@ -76,6 +150,7 @@ def response(state: dict) -> dict:
         "conversation_id": state["conversation_id"],
         "reply": {"blocks": blocks},
         "summary": None if urgent else summary(state),
+        "progress": progress(state),
         "citations": [c for c in state.get("citations", []) if c["id"] in used],
         "prompt": state.get("prompt", {"type": "none"}),
         "result": result_card(state.get("action_result")),

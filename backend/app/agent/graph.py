@@ -37,6 +37,8 @@ class TriageState(TypedDict, total=False):
     flags: dict
     issue_seq: int
     other_categories: list
+    intent: str  # information | action
+    side: str | None  # phase to return to after a side question
     clarification_rounds: int
     query: str
     dense_hits: list | None
@@ -61,7 +63,7 @@ class TriageState(TypedDict, total=False):
     route: str
 
 
-TRANSIENT = ("dense_hits", "sparse_hits", "fused", "ranked", "draft", "route", "blocks", "prompt", "action_result", "stop_reason")
+TRANSIENT = ("dense_hits", "sparse_hits", "fused", "ranked", "draft", "route", "blocks", "prompt", "action_result", "stop_reason", "side")
 
 
 @dataclass
@@ -91,7 +93,7 @@ def fresh_issue(state: dict) -> dict:
         "category": None, "slots": {}, "missing_slots": [], "flags": {}, "issue_seq": state.get("issue_seq", 0) + 1,
         "clarification_rounds": 0, "retrieval_retries": 0, "verification_retries": 0, "evidence_ids": [],
         "evidence_verdict": "", "answer": None, "answer_blocks": [], "citations": [], "leave": {},
-        "planned_action": None, "facts": {}, "query": "", "other_categories": [],
+        "planned_action": None, "facts": {}, "query": "", "other_categories": [], "intent": "action",
     }
 
 
@@ -109,13 +111,16 @@ def markdown_table(text: str) -> tuple[list[str], list[list[str]]] | None:
     return (rows[0], rows[1:]) if len(rows) > 1 else None
 
 
-def required_tags(category: str, slots: dict, question: str) -> set[str]:
-    """Evidence must contain a section carrying these tags, so the wrong section is never quoted."""
+def is_question(state: dict) -> bool:
+    """True when this turn answers a question and must not start any action."""
+    return state.get("intent") == "information" or bool(state.get("side"))
+
+
+def required_tags(category: str, slots: dict) -> set[str]:
+    """Action flows must find a section carrying these tags, so the wrong section is never quoted."""
     if category == "it_wifi":
         return {slots["device"]}
     if category == "exams":
-        if "revaluation" in question.lower():
-            return {"revaluation"}
         return {"timetable", slots["programme"].split()[-1].lower(), f"sem{slots['semester']}"}
     if category == "fees":
         return set() if slots["topic"] == "other" else {slots["topic"]}
@@ -168,7 +173,7 @@ def build_graph(deps: Deps, corpus):
 
     def entry_router(state, ctx):
         phase = state.get("phase", "new")
-        base = {"blocks": [], "prompt": {"type": "none"}, "action_result": None, "stop_reason": None, "planned_action": None}
+        base = {"blocks": [], "prompt": {"type": "none"}, "action_result": None, "stop_reason": None, "planned_action": None, "side": None}
         if ctx.event == "message":
             return base | {"route": "safety_screen"}
         flags = dict(state.get("flags", {}))
@@ -187,7 +192,8 @@ def build_graph(deps: Deps, corpus):
                 }
                 flags["form_valid"] = True
                 return base | {"flags": flags, "leave": leave, "route": "plan_action"}
-        if ctx.event == "email_request" and state.get("category") == "fees" and state.get("answer") and not flags.get("email_requested"):
+        offered = state.get("intent") == "information" or state.get("category") == "fees"
+        if ctx.event == "email_request" and offered and state.get("answer") and not flags.get("email_requested"):
             flags["email_requested"] = True
             return base | {"flags": flags, "route": "plan_action"}
         return base | {"blocks": [text_block("That step has already been handled. Send a message if you need something else.", kind="notice")], "route": "end"}
@@ -205,8 +211,12 @@ def build_graph(deps: Deps, corpus):
         if result.get("urgent"):
             return {"stop_reason": "urgent", "route": "safe_stop"}
         category = result["category"]
+        intent = result.get("intent") if result.get("intent") in domain.INTENTS else "action"
         if phase == "awaiting_fix_feedback" and result.get("fixed") is not None:
             return {"flags": state["flags"] | {"fixed": result["fixed"]}, "route": "plan_action"}
+        if phase in ("awaiting_fix_feedback", "awaiting_leave_form") and category == state["category"] and intent == "information":
+            # Answer the question and keep the pending step.
+            return {"side": phase, "retrieval_retries": 0, "verification_retries": 0, "route": "plan_retrieval"}
         if phase == "awaiting_fix_feedback" and category in (state["category"], "out_of_scope"):
             return {"blocks": [text_block("Did the steps fix the problem? Choose an answer below.")],
                     "prompt": {"type": "fix_feedback"}, "route": "end"}
@@ -218,6 +228,9 @@ def build_graph(deps: Deps, corpus):
         update = {} if continuing else fresh_issue(state)
         if category not in domain.CATEGORY_LABELS:
             return update | {"stop_reason": "out_of_scope", "route": "safe_stop"}
+        others = [c for c in result.get("other_categories", []) if c in domain.CATEGORY_LABELS and c != category]
+        if intent == "information" and not continuing:
+            return update | {"category": category, "intent": "information", "other_categories": others, "route": "plan_retrieval"}
 
         slots = dict(state.get("slots", {})) if continuing else {}
         for key, value in result.get("slots", {}).items():
@@ -227,9 +240,8 @@ def build_graph(deps: Deps, corpus):
         if category == "exams":
             slots |= {"programme": student["programme"], "semester": student["semester"]}
         missing = [s for s in domain.REQUIRED_SLOTS[category] if slots.get(s) is None]
-        others = [c for c in result.get("other_categories", []) if c in domain.CATEGORY_LABELS and c != category]
-        return update | {"category": category, "slots": slots, "missing_slots": missing, "other_categories": others,
-                         "route": "ask_clarification" if missing else "plan_retrieval"}
+        return update | {"category": category, "intent": "action", "slots": slots, "missing_slots": missing,
+                         "other_categories": others, "route": "ask_clarification" if missing else "plan_retrieval"}
 
     def ask_clarification(state, ctx):
         rounds = state.get("clarification_rounds", 0) + 1
@@ -268,11 +280,12 @@ def build_graph(deps: Deps, corpus):
         if state.get("retrieval_retries", 0):
             return {}  # keep the rewritten query
         category, slots = state["category"], state["slots"]
+        if is_question(state):
+            return {"query": ctx.text[:300]}
         if category == "it_wifi":
             query = f"{domain.DEVICES[slots['device']]} {domain.SYMPTOMS[slots['symptom']]} Aurelia-Student wifi steps"
         elif category == "exams":
-            query = ("revaluation application" if "revaluation" in ctx.text.lower() else
-                     f"{slots['programme']} Semester {slots['semester']} end semester examination timetable instructions")
+            query = f"{slots['programme']} Semester {slots['semester']} end semester examination timetable instructions"
         elif category == "fees":
             query = {"payment_pending": "online fee payment pending on student portal", "receipt": "fee receipt download",
                      "late_fee": "late fee due date", "refund": "refund duplicate payment"}.get(slots["topic"]) or ctx.text[:200]
@@ -313,6 +326,9 @@ def build_graph(deps: Deps, corpus):
 
     def rerank(state, ctx):
         candidates = [chunks[i] for i in state["fused"]]
+        if state["category"] == "exams" and not is_question(state):  # drop other programmes' timetables
+            mine = required_tags("exams", state["slots"])
+            candidates = [c for c in candidates if "timetable" not in c.tags or mine <= set(c.tags)]
         if not candidates:
             return {"ranked": []}
         try:
@@ -329,7 +345,7 @@ def build_graph(deps: Deps, corpus):
                   if chunks[i].active_on(today()) and f"{chunks[i].doc_id}@{chunks[i].version}" not in old]
         if find_conflicts([c for c, _ in usable]):
             return {"evidence_verdict": "conflict", "stop_reason": "conflict", "route": "safe_stop"}
-        tags = required_tags(state["category"], state["slots"], state["query"])
+        tags = set() if is_question(state) else required_tags(state["category"], state["slots"])
         minimum = deps.settings.rerank_min_score
         minimum = deps.retriever.min_score if minimum is None else minimum
         strong = bool(usable) and max(s for _, s in usable) >= minimum and any(tags <= set(c.tags) for c, _ in usable)
@@ -347,8 +363,10 @@ def build_graph(deps: Deps, corpus):
 
     def synthesize_answer(state, ctx):
         evidence = [chunks[i] for i in state["evidence_ids"]]
-        question = ctx.text if state["category"] in ("exams", "fees") else state["query"]
-        draft = deps.llm.synthesize(question=question, category=state["category"], slots=state["slots"], evidence=evidence)
+        asked = is_question(state)
+        question = ctx.text if asked or state["category"] in ("exams", "fees") else state["query"]
+        draft = deps.llm.synthesize(question=question, category=state["category"], slots={} if asked else state["slots"],
+                                    evidence=evidence, intent="information" if asked else "action")
         return {"draft": draft}
 
     def verify_citations(state, ctx):
@@ -372,7 +390,11 @@ def build_graph(deps: Deps, corpus):
         sentences = [c for k, c in kept if k == "sentences"]
         steps = [c for k, c in kept if k == "steps"]
 
-        complete = bool(steps) if category in ("it_wifi", "medical_leave") else bool(sentences)
+        asked = is_question(state)
+        if asked:
+            complete = bool(sentences or steps)
+        else:
+            complete = bool(steps) if category in ("it_wifi", "medical_leave") else bool(sentences)
         if not complete:
             if state.get("verification_retries", 0) < MAX_VERIFICATION_RETRIES:
                 return {"verification_retries": 1, "route": "synthesize_answer"}
@@ -382,9 +404,14 @@ def build_graph(deps: Deps, corpus):
         if steps:
             blocks.append({"kind": "steps", "items": [{"text": s["text"], "citations": s["citation_ids"]} for s in steps]})
         cited = [i for _, c in kept for i in c["citation_ids"]]
-        if category == "exams":
-            # The table is copied from the source by code, so no model can alter a date or room.
-            tags = required_tags(category, state["slots"], state["query"])
+        # Tables are copied from the source by code, so no model can alter a figure, date or room.
+        if asked:
+            for chunk in (chunks[i] for i in dict.fromkeys(cited)):
+                table = markdown_table(chunk.text)
+                if table:
+                    blocks.append({"kind": "table", "columns": table[0], "rows": table[1], "citations": [chunk.id]})
+        elif category == "exams":
+            tags = required_tags(category, state["slots"])
             for chunk in (chunks[i] for i in state["evidence_ids"]):
                 table = markdown_table(chunk.text)
                 if table and tags <= set(chunk.tags):
@@ -402,12 +429,21 @@ def build_graph(deps: Deps, corpus):
         rules = knowledge.campus()["medical_leave"]
         return {"type": "leave_form", "form": {"courses": student["courses"], "attachment": rules["attachment"], "max_days": rules["max_days"]}}
 
+    def pending_prompt(state):
+        if state["side"] == "awaiting_leave_form":
+            return leave_prompt(knowledge.students()[state["student_id"]])
+        return {"type": "fix_feedback"}
+
     def plan_action(state, ctx):
         category, flags = state["category"], state.get("flags", {})
-        if category == "it_wifi" and "fixed" not in flags:
+        if state.get("side"):
+            return {"phase": state["side"], "prompt": pending_prompt(state), "route": "end"}
+        if state.get("intent") == "information" and not flags.get("email_requested"):
+            return {"phase": "done", "prompt": {"type": "offer_email"}, "route": "end"}
+        if category == "it_wifi" and "fixed" not in flags and state.get("intent") != "information":
             return {"flags": flags | {"troubleshooting_shown": True}, "phase": "awaiting_fix_feedback",
                     "prompt": {"type": "fix_feedback"}, "route": "end"}
-        if category == "medical_leave" and not flags.get("form_valid"):
+        if category == "medical_leave" and not flags.get("form_valid") and state.get("intent") != "information":
             return {"phase": "awaiting_leave_form", "prompt": leave_prompt(knowledge.students()[state["student_id"]]), "route": "end"}
         if category == "fees" and not flags.get("email_requested"):
             return {"phase": "done", "prompt": {"type": "offer_email"}, "route": "end"}
@@ -434,7 +470,7 @@ def build_graph(deps: Deps, corpus):
         reason = state["stop_reason"]
         messages = {
             "urgent": safety.URGENT_MESSAGE,
-            "out_of_scope": "I can only help with campus Wi-Fi, exams, fees, hostel maintenance and medical leave in this demo.",
+            "out_of_scope": "I can only help with IT and Wi-Fi, exams, fees, hostel matters and medical leave in this demo.",
             "unclear": "I could not collect the details I need. Please start again and include them in one message.",
             "insufficient": "I could not find approved guidance that answers this, so I have not taken any action. Please contact the relevant office.",
             "conflict": "The current guidance on this appears to conflict, so I have not taken any action. Please contact the relevant office.",
@@ -442,7 +478,10 @@ def build_graph(deps: Deps, corpus):
             "unavailable": "I cannot check the policy documents right now, so I have not taken any action. Please try again shortly.",
             "action_rejected": "I could not safely complete that action, so nothing was submitted.",
         }
-        return {"phase": "stopped", "blocks": [text_block(messages[reason], kind="notice")], "prompt": {"type": "none"}}
+        blocks = [text_block(messages[reason], kind="notice")]
+        if state.get("side") and reason != "urgent":
+            return {"phase": state["side"], "blocks": blocks, "prompt": pending_prompt(state)}
+        return {"phase": "stopped", "blocks": blocks, "prompt": {"type": "none"}}
 
     graph = StateGraph(TriageState, context_schema=TurnContext)
     nodes = {

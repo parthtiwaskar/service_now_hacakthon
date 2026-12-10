@@ -10,12 +10,14 @@ from ..knowledge import Chunk
 STOPWORDS = set(
     "a an and are as at be been but by can do does for from get got has have how i if in is it its me my of on or our "
     "please so that the their there this to was we what when where which will with you your am need want know about "
-    "tell help give would could should not no any all".split()
+    "tell help give would could should not no any all many much long take there some also just only who why may "
+    "might must they them he she his her we us an one someone anyone happen happens ok okay during till until sit think feel here don doesn didn isn".split()
 )
 
 
 def tokenize(text: str) -> list[str]:
-    text = text.lower().replace("wi-fi", "wifi").replace("b.tech", "btech")
+    text = text.lower().replace("wi-fi", "wifi").replace("b.tech", "btech").replace("\u2019", "'")
+    text = re.sub(r"'(t|s|m|d|re|ve|ll)\b", "", text)
     tokens = []
     for token in re.findall(r"[a-z0-9]+", text):
         if token in STOPWORDS:
@@ -24,12 +26,14 @@ def tokenize(text: str) -> list[str]:
             if len(token) > len(suffix) + (2 if suffix == "s" else 3) and token.endswith(suffix):
                 token = token[: -len(suffix)]
                 break
+        if len(token) > 4 and token.endswith("e"):  # "calculate" and "calculated" must match
+            token = token[:-1]
         tokens.append(token)
     return tokens
 
 
 def _searchable(chunk: Chunk) -> str:
-    return " ".join([chunk.title, chunk.section_title, " ".join(chunk.tags).replace("_", " "), chunk.text])
+    return " ".join([chunk.title, chunk.section_title, " ".join(chunk.tags).replace("_", " "), *chunk.keywords, chunk.text])
 
 
 class LocalRetriever:
@@ -43,6 +47,7 @@ class LocalRetriever:
         self.df = Counter(t for counts in self.tokens.values() for t in counts)
         self.avg_len = sum(sum(c.values()) for c in self.tokens.values()) / max(len(self.tokens), 1)
         self.grams = {c.id: self._trigrams(_searchable(c)) for c in chunks}
+        self.focus = {c.id: set(tokenize(" ".join([c.section_title, *c.keywords]))) for c in chunks}
 
     def _idf(self, token: str) -> float:
         n, df = len(self.chunks), self.df.get(token, 0)
@@ -82,11 +87,15 @@ class LocalRetriever:
         return self._top(scores, k)
 
     def rerank(self, query: str, chunks: list[Chunk], top_n: int) -> list[tuple[str, float]]:
-        """IDF-weighted share of the query's terms that the chunk covers (0 to 1)."""
+        """Score = IDF-weighted share of query terms the chunk covers. Matches in the heading or keywords rank first."""
         terms = set(tokenize(query))
         total = sum(self._idf(t) for t in terms) or 1
-        scored = [(c.id, sum(self._idf(t) for t in terms if t in self.tokens[c.id]) / total) for c in chunks]
-        return sorted(scored, key=lambda x: -x[1])[:top_n]
+
+        def share(c: Chunk, words) -> float:
+            return sum(self._idf(t) for t in terms if t in words) / total
+
+        ordered = sorted(chunks, key=lambda c: -(share(c, self.tokens[c.id]) + share(c, self.focus[c.id])))
+        return [(c.id, share(c, self.tokens[c.id])) for c in ordered[:top_n]]
 
 
 class PineconeRetriever:
