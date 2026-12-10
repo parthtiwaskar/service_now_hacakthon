@@ -21,6 +21,12 @@ def test_progress_never_claims_an_action_that_did_not_happen(student):
     assert statuses(student.say("Book me a flight to Goa")) == {"read": "done", "act": "skipped"}
 
 
+def test_side_question_keeps_the_waiting_task_in_progress(student):
+    student.say("I need to apply for medical leave")
+    aside = student.say("What should the medical certificate show?")
+    assert statuses(aside)["details"] == "waiting" and statuses(aside)["act"] == "waiting"
+
+
 def test_overview_and_library(student):
     overview = student.get("/api/overview")
     assert [e["course"].split()[0] for e in overview["exams"]] == ["CS501", "CS502", "CS503", "HS501"]

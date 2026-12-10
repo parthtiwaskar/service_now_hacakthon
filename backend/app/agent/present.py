@@ -86,7 +86,8 @@ def progress(state: dict) -> list[dict]:
     steps = [step("read", "Read your request", "done",
                   f"{domain.CATEGORY_LABELS[category]} · {'a question' if asked else 'a task'}")]
 
-    if asked:
+    # a side question does not complete or cancel the task that is still waiting for the student
+    if asked and prompt not in ("fix_feedback", "leave_form"):
         steps.append(step("details", "Collect details", "skipped", "A question needs none"))
     elif missing:
         steps.append(step("details", "Collect details", "waiting", "Need: " + ", ".join(domain.SLOT_LABELS[m].lower() for m in missing)))
@@ -95,7 +96,7 @@ def progress(state: dict) -> list[dict]:
         steps.append(step("details", "Collect details", "done" if done else "waiting",
                           "Application form complete" if done else "Application form"))
     else:
-        known = [domain.display_value(k, v) for k, v in slots.items() if k != "description"]
+        known = [f"Semester {v}" if k == "semester" else domain.display_value(k, v) for k, v in slots.items() if k != "description"]
         steps.append(step("details", "Collect details", "done", " · ".join(map(str, known))))
 
     if stop in ("insufficient", "conflict", "unavailable"):
