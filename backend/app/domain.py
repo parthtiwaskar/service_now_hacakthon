@@ -22,9 +22,9 @@ CATEGORY_LABELS = {
 # What each topic covers, so the coordinator's model routes to the right agent.
 TOPIC_SCOPES = {
     "it_wifi": "Wi-Fi, internet, campus passwords and email accounts, computer labs, printing, software, device rules",
-    "exams": "exam timetables and rules, hall tickets, results, grades, revaluation, internal marks, attendance and duty leave for events",
+    "exams": "exam timetables and rules, hall tickets, results, grades and CGPA, revaluation, internal marks, attendance and duty leave for events",
     "fees": "tuition, hostel and mess charges, payments, receipts, late fees, refunds, scholarships, bonafide or proof-of-student certificates, loan papers",
-    "hostel": "hostel repairs and cleaning, mess timings and menu, gate timings, visitors, laundry, warden, room rules",
+    "hostel": "hostel repairs and cleaning, mess timings and menu, gate timings, visitors, laundry, warden, room keys and lockouts, room rules",
     "medical_leave": "leave for illness or injury, medical certificates, the health centre, counselling, ambulance",
 }
 DEVICES = {"windows": "Windows laptop", "mac": "Mac", "android": "Android phone", "ios": "iPhone or iPad", "linux": "Linux laptop"}

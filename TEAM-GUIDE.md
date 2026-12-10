@@ -361,7 +361,7 @@ Hostel gates close at 22:00 from Sunday to Thursday.
 3. **Fusion.** Reciprocal rank fusion: each section scores `1 / (60 + rank)` in each list, added up.
 4. **Graph step.** Adds newer versions of any old section that was found.
 5. **Rerank** to the best 8. For exams, other programmes' timetables are removed first.
-6. **Assess.** Keep only this topic, in force today, not superseded. The top score must reach the minimum (0.45 local, 0.05 Pinecone, provisional). For a task, a section carrying the right tags must be present (for example `windows`, or `timetable cse sem5`).
+6. **Assess.** Keep only this topic, in force today, not superseded. The top score must reach the minimum (0.45 local, 0.007 Pinecone, measured on a small sample). For a task, a section carrying the right tags must be present (for example `windows`, or `timetable cse sem5`).
 7. If weak: rewrite the query once, then stop with "no approved guidance".
 
 **Honest notes**
@@ -369,7 +369,7 @@ Hostel gates close at 22:00 from Sunday to Thursday.
 - If reranking fails, a simpler ordering is used, and if the graph fails, that step is skipped. If both searches fail, it stops.
 - In mock mode the "dense" search is letter-trigram matching, **not** real meaning search.
 - The graph currently contributes **only newer versions**. It also returns required documents and responsible offices, but nothing uses them yet, and version filtering would work without it. If a judge asks what Neo4j adds today, say this plainly.
-- Pinecone and Neo4j code has **not been run against real accounts**.
+- Pinecone's free plan allows **500 rerank calls a month**, and each question uses at least one. Past that, a simpler ordering is used, which is worse at refusing questions that have no answer.
 - Student records are never indexed. Only `data/policies/` is.
 
 ## 10. Stopping made-up answers
@@ -612,7 +612,7 @@ Tests (they ignore your `.env`, so they never call live services):
 cd backend && ./.venv/bin/python -m pytest -q tests
 ```
 
-Score the question sets (this **does** read your `.env`, so with Groq on it uses your quota; add `--pause 17` on the free tier):
+Score the question sets (this **does** read your `.env`, so live services use your quota: one full run is over 100 of Pinecone's 500 monthly rerank calls. Add `--pause 17` for Groq's free tier, or start with `RETRIEVER_PROVIDER=mock`):
 
 ```bash
 backend/.venv/bin/python scripts/evaluate.py --set heldout --verbose
@@ -671,11 +671,11 @@ Free-tier limits we hit: Groq allows about 8,000 tokens per minute per model, so
 | Part | State on 10 December 2026 |
 |---|---|
 | Agent workflow, tool gate, answer checks | Working, covered by tests |
-| Groq | Run live. 24 of 24 held-out questions **after tuning on them**, so not an accuracy figure. The 87-question set has not been run on Groq |
+| Groq | Run live. With Pinecone and Neo4j also on, 22 of 24 held-out questions pass **after tuning on them**, so not an accuracy figure. The other 2 are refused. The 87-question set has not been run on Groq |
 | n8n and Mailtrap | Run live |
 | Supabase | Tested against a local Postgres only |
-| Pinecone | Not run against an account |
-| Neo4j | Not run |
+| Pinecone | Run live on a free account. The pass mark for results was set from a small sample |
+| Neo4j | Run live on a free Aura database |
 | Deployment (Render, Vercel) | Config files exist, **not deployed** |
 | Phone | Checked in a phone-sized browser window, not on a real phone |
 | Department replies and status changes | Simulated by a button |

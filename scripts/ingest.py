@@ -49,9 +49,9 @@ def load_pinecone(settings, chunks) -> None:
                 embed={"model": settings.pinecone_embed_model, "dimension": settings.pinecone_embed_dimension},
                 sparse_embed={"model": settings.pinecone_sparse_model},
             )
-            .add_string_field("category", filterable=True)
             .build()
         )
+        # "category" is a filter field: Pinecone indexes it from the documents and rejects it in the schema.
         pc.indexes.create(
             name=settings.pinecone_index,
             schema=schema,

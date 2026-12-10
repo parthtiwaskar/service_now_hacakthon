@@ -101,7 +101,9 @@ class LocalRetriever:
 class PineconeRetriever:
     """Document index with integrated dense and sparse embedding (API 2026-07)."""
 
-    min_score = 0.05  # provisional
+    # Measured on the demo questions with bge-reranker-v2-m3: right matches scored 0.008 and up, questions with
+    # no answer 0.005 and under. A small sample and a narrow gap, so re-check after changing data or model.
+    min_score = 0.007
 
     def __init__(self, settings):
         from pinecone import Pinecone

@@ -6,6 +6,7 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,7 +49,8 @@ class Settings(BaseSettings):
     rerank_min_score: float | None = None  # provisional; calibrate on a labelled test set
 
     neo4j_uri: str = ""
-    neo4j_user: str = "neo4j"
+    # Neo4j Aura's downloaded credentials file calls this NEO4J_USERNAME.
+    neo4j_user: str = Field("neo4j", validation_alias=AliasChoices("neo4j_user", "neo4j_username"))
     neo4j_password: str = ""
     neo4j_database: str = "neo4j"
     neo4j_timeout: float = 5.0

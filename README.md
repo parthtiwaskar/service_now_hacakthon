@@ -15,9 +15,9 @@ A student-facing support and triage agent for a **fictional** institute. A stude
 | Mock mode: backend and UI | Tested (automated tests and in a browser, including a phone-sized screen) |
 | Supabase store | Tested against a local PostgreSQL, not against Supabase itself |
 | n8n workflows | Run on n8n Cloud with a Mailtrap test inbox: all three webhooks, wrong secret refused, repeat not sent twice |
-| Pinecone adapter | Search calls checked against a local fake with the real SDK. **Not run against an account** |
-| Groq adapter | Run against Groq on the free tier. Held-out questions 24/24 after tuning on them; the full set was not run |
-| Neo4j adapter | **Not run** |
+| Pinecone adapter | Run on a free account: 114 sections loaded, searched and reranked |
+| Groq adapter | Run against Groq on the free tier. With Pinecone and Neo4j also on, 22 of 24 held-out questions pass (the other 2 are refused), after tuning on them. The full set was not run on Groq |
+| Neo4j adapter | Run on a free Aura database: policies loaded and queried |
 | Vercel and Render | Config provided. **Not deployed** |
 
 ## Run locally (mock mode, no accounts)
@@ -123,7 +123,9 @@ backend/.venv/bin/python scripts/ingest.py --pinecone
 
 3. Wait about a minute, then set `RETRIEVER_PROVIDER=pinecone`.
 
-An index's schema cannot be changed. To change an embedding model, use a new index name. `RERANK_MIN_SCORE` has a provisional default: check it against your own test questions.
+An index's schema cannot be changed. To change an embedding model, use a new index name. The default pass mark for Pinecone results (0.007) was measured on a small sample: re-check it if you change the policies or the rerank model.
+
+The free plan allows 500 rerank calls a month, and one full run of `scripts/evaluate.py` uses over 100. To test without spending them, start the command with `RETRIEVER_PROVIDER=mock`.
 
 ### 3. Neo4j
 
@@ -181,7 +183,7 @@ supabase/migrations/      schema
 - No staff side, so every status after submission is simulated by a button.
 - No connection to any real campus system.
 - Mock mode is rule based. On 24 new wordings it first got 14 right. Those gaps are fixed, so the current 24 of 24 and 87 of 87 are not accuracy figures: expect new phrasing to be misread or declined more often.
-- Live services listed above as not run may need adjustments on first contact.
+- Supabase itself and the hosting setup have not been run and may need adjustments on first contact.
 - With Groq on, student text is sent to Groq. With Pinecone on, search queries go to Pinecone. Use made-up details only.
 - The application does not store raw chat messages, but a hostel description is saved with its request, and the browser tab keeps the chat until it is closed.
 - Safety screening is a short phrase list plus the model's flag. It is not a safety system.
@@ -189,4 +191,4 @@ supabase/migrations/      schema
 - The leave form uses a fixed placeholder instead of file upload.
 - The exam timetable fixtures expire on 2027-02-28. After that the assistant correctly refuses to quote them: update the dates, or set `DEMO_TODAY`.
 - A plain question is answered from one policy section. A question that needs two sections gets a partial answer.
-- English only. No load testing. On Groq only the 24 held-out questions have been run, and nothing has been run against Pinecone.
+- English only. No load testing. On Groq only the held-out and hardest questions have been run.

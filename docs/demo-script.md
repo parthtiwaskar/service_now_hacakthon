@@ -60,4 +60,5 @@ Point at the panel on the right throughout: it shows which agent has the task (*
 
 - For clean reference numbers, stop the API, delete `backend/var/demo.sqlite3` and start it again.
 - On a phone, follow "Open it on a phone" in the README and try it before the day.
-- With live services, check `GET /health`, warm them up and run `scripts/evaluate.py`.
+- With live services, check `GET /health` and warm them up with two or three questions.
+- With Pinecone on, do not run `scripts/evaluate.py` just before presenting: a full run uses over 100 of the 500 monthly rerank calls.
