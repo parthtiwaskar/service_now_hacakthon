@@ -161,7 +161,10 @@ A mock deployment on Render's temporary disk loses its data on restart, so use S
 
 ## Project layout
 
+New to the project? Read [TEAM-GUIDE.md](TEAM-GUIDE.md), which explains how it all works.
+
 ```text
+TEAM-GUIDE.md             the full walkthrough for the team
 ARCHITECTURE.md, docs/    design and demo script
 backend/app/              API, LangGraph workflow, tools, adapters
 backend/tests/            scenarios, guardrails, workflow and adapter checks
@@ -186,4 +189,4 @@ supabase/migrations/      schema
 - The leave form uses a fixed placeholder instead of file upload.
 - The exam timetable fixtures expire on 2027-02-28. After that the assistant correctly refuses to quote them: update the dates, or set `DEMO_TODAY`.
 - A plain question is answered from one policy section. A question that needs two sections gets a partial answer.
-- English only. No load testing. The question sets have not been run against Groq or Pinecone.
+- English only. No load testing. On Groq only the 24 held-out questions have been run, and nothing has been run against Pinecone.
