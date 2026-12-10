@@ -204,6 +204,10 @@ class SqlStore:
             (now(), message_id),
         ))
 
+    def release_unfinished_messages(self) -> None:
+        """Mark sends cut off by a restart as failed, so they can be retried with the same key."""
+        self._run("UPDATE outbound_messages SET delivery_status='failed', updated_at=? WHERE delivery_status='sending'", (now(),))
+
     def finish_message(self, message_id: str, status: str, execution_id: str) -> None:
         self._run(
             "UPDATE outbound_messages SET delivery_status=?, provider_execution_id=?, updated_at=? WHERE id=?",

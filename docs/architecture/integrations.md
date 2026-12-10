@@ -19,6 +19,7 @@ sequenceDiagram
     participant N as n8n
     participant M as Test inbox
     B->>DB: Insert request and outbox rows (unique keys)
+    Note over B: The student's answer returns now. A worker does the rest
     B->>N: POST event with secret and idempotency key
     N->>N: Check secret, schema and sent-key ledger
     alt key not seen
@@ -70,7 +71,7 @@ sequenceDiagram
 
 Retries reuse the same key. This is not strict exactly-once: if n8n stops between sending and recording the key, one email can repeat.
 
-If n8n is unreachable, the request is still saved and the student sees "Request submitted, email not sent yet" with a retry button.
+Sending happens on one worker thread after the answer, so emails go in order and the student does not wait. A send cut off by a restart is marked failed at startup and can be retried. If n8n is unreachable, the request is still saved, and once the retries run out the student sees "Email could not be sent" with a retry button.
 
 ## 4. Local email
 

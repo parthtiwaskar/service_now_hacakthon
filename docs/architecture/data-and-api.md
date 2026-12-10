@@ -58,7 +58,7 @@ stateDiagram-v2
 - The status enum has **no approved or rejected value**, so the system cannot report one.
 - `completed_simulated` is shown as "Marked complete (simulated)".
 - `information_sent` is set only after n8n confirms the send. In mock mode the request stays `prepared` and delivery shows `captured`.
-- Delivery status: `pending`, `sending`, `sent`, `captured` (mock outbox), `failed`.
+- Delivery status: `pending`, `sending`, `sent`, `captured` (mock outbox), `failed`. With n8n, a turn answers with `sending` and the screen follows it.
 
 Transitions are enforced in code. The model cannot set a status.
 
@@ -74,6 +74,7 @@ Transitions are enforced in code. The model cannot set a status.
 | `GET /api/requests/{reference}` | Detail and timeline |
 | `POST /api/requests/{reference}/simulate-update` | Advance a demo status and notify |
 | `POST /api/requests/{reference}/retry-email` | Retry a failed notification with the same key |
+| `GET /api/requests/{reference}/delivery` | The result card and email step again, polled while email is going out |
 | `GET /api/policies/{doc_id}/{version}` | Policy source for citations |
 | `GET /api/policies` | Current documents and section titles for the library |
 | `GET /api/overview` | The student's upcoming exams from the current timetable |
@@ -103,7 +104,7 @@ Every conversation and request route checks that the record belongs to the sessi
 }
 ```
 
-`prompt.type`: `clarification`, `fix_feedback`, `leave_form`, `offer_email` or `none`. Reply blocks are `text`, `notice`, `steps` or `table`. `progress` lists what the agent did (read, details, search, check, act, email), each `done`, `waiting`, `pending`, `optional`, `skipped` or `stopped`, derived from workflow state. `result` holds outcome, reference, status and delivery status.
+`prompt.type`: `clarification`, `fix_feedback`, `leave_form`, `offer_email` or `none`. Reply blocks are `text`, `notice`, `steps` or `table`. `progress` lists what the agent did (read, details, search, check, act, email), each `done`, `waiting`, `pending`, `optional`, `skipped`, `stopped` or `working` (email still going out), derived from workflow state. `result` holds outcome, reference, status and delivery status.
 
 ## 4. Frontend
 

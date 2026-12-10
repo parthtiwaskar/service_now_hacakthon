@@ -88,6 +88,7 @@ STATUS_LABELS = {
 }
 KIND_BY_CATEGORY = {"it_wifi": "ticket", "hostel": "ticket", "medical_leave": "application", "exams": "information", "fees": "information"}
 REFERENCE_PREFIX = {"it_wifi": "IT", "hostel": "FAC", "medical_leave": "ML", "exams": "INFO", "fees": "INFO"}
+OUTCOME_BY_KIND = {"ticket": "request_submitted", "application": "application_submitted", "information": "information_prepared"}
 DELIVERY_LABELS = {
     "pending": "Email not sent yet",
     "sending": "Sending email",

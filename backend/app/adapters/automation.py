@@ -25,11 +25,15 @@ class Delivery:
 class MockAutomation:
     """Nothing leaves the machine. The stored payload is the demo outbox."""
 
+    background = False  # instant, so the outbox is ready with the answer
+
     def send(self, workflow: str, payload: dict) -> Delivery:
         return Delivery("captured", f"mock-{payload['idempotency_key'][:12]}")
 
 
 class N8nAutomation:
+    background = True  # a send can take seconds; the student should not wait for it
+
     def __init__(self, base_url: str, secret: str, timeout: float = 30.0, retries: int = 2,
                  client: httpx.Client | None = None, backoff: float = 0.5):
         self.base_url = base_url.rstrip("/")

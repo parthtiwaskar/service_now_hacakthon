@@ -147,7 +147,7 @@ Set `GROQ_API_KEY` and `LLM_PROVIDER=groq`. Defaults are `openai/gpt-oss-120b` a
 5. **Publish** (activate) all three workflows. Duplicate protection is stored only for active workflows.
 6. Set `N8N_BASE_URL`, `N8N_WEBHOOK_SECRET` (the same value) and `AUTOMATION_PROVIDER=n8n`.
 
-Each Send email node retries three times, 5 seconds apart, because Mailtrap's free test inbox refuses messages sent close together. On that plan a request can therefore take about 10 seconds longer. Keep `N8N_TIMEOUT` (default 30 seconds) well above the total retry time.
+Each Send email node retries three times, 5 seconds apart, because Mailtrap's free test inbox refuses messages sent close together. The student does not wait for this: the answer appears first and shows **Sending email** until it has gone. Keep `N8N_TIMEOUT` (default 30 seconds) well above the total retry time.
 
 **Where email goes.** By default every address ends in `.example`, which cannot be delivered. To receive real test mail, set `EMAIL_RECIPIENT_OVERRIDE` to an inbox you own: all messages, including department ones, go only there.
 

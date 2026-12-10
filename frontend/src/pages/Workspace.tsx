@@ -6,7 +6,7 @@ import AgentPanel, { agentState } from "../components/AgentPanel";
 import AnswerCard from "../components/AnswerCard";
 import Icon, { type IconName } from "../components/Icon";
 import LeaveForm from "../components/LeaveForm";
-import type { Overview, RequestSummary, TurnResponse } from "../types";
+import type { DeliveryUpdate, Overview, RequestSummary, TurnResponse } from "../types";
 
 type Entry = { role: "student"; text: string } | { role: "assistant"; response: TurnResponse };
 type Stored = { conversationId: string; entries: Entry[] };
@@ -239,7 +239,8 @@ export default function Workspace({ session }: { session: Session }) {
         if (!isRetry) current = { ...current, entries: [...current.entries, { role: "student", text: label }] };
         store(current);
         const response = await api<TurnResponse>(`/api/conversations/${current.conversationId}/turns`, turn);
-        store({ ...current, entries: [...current.entries, { role: "assistant", response }] });
+        // Read the entries again: an earlier email may have finished while this turn was running.
+        store({ ...current, entries: [...taskRef.current.entries, { role: "assistant", response }] });
       } catch (e) {
         const failure = e instanceof ApiError ? e : new ApiError(0, "Something went wrong.");
         if (failure.status === 404) store(EMPTY);
@@ -255,6 +256,40 @@ export default function Workspace({ session }: { session: Session }) {
   );
 
   const message = (value: string) => send({ type: "message", client_turn_id: turnId(), text: value }, value);
+
+  // Email goes out after the answer arrives, so follow each one until it is sent or has failed.
+  const sending = task.entries
+    .flatMap((e) => (e.role === "assistant" && e.response.result?.delivery === "sending" ? [e.response.result.reference] : []))
+    .join();
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setInterval(() => {
+      for (const reference of sending.split(",")) {
+        api<DeliveryUpdate>(`/api/requests/${encodeURIComponent(reference)}/delivery`)
+          .then(({ result, step }) => {
+            if (result.delivery === "sending") return;
+            const current = taskRef.current;
+            store({
+              ...current,
+              entries: current.entries.map((e) =>
+                e.role === "assistant" && e.response.result?.reference === reference
+                  ? {
+                      ...e,
+                      response: {
+                        ...e.response,
+                        result,
+                        progress: e.response.progress.map((s) => (s.key === "email" ? { ...s, ...step } : s)),
+                      },
+                    }
+                  : e,
+              ),
+            });
+          })
+          .catch(() => {}); // the next tick tries again
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [sending, store]);
 
   // Bring the newest input to the top, so its result is read from the start.
   useEffect(() => {

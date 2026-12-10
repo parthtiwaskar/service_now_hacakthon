@@ -9,7 +9,8 @@ RESULTS = {
     "request_submitted": ("Request submitted", "This is a demo request. Submitting it does not mean the problem is fixed."),
     "application_submitted": ("Application submitted", "Submitting is not an approval. The Academic Office decides outside this assistant."),
 }
-INFORMATION_HEADLINES = {"sent": "Information emailed", "captured": "Information prepared for email", "failed": "Information ready, email not sent"}
+INFORMATION_HEADLINES = {"sent": "Information emailed", "captured": "Information prepared for email", "failed": "Information ready, email not sent",
+                         "sending": "Information ready, sending the email"}
 
 
 def result_card(result: dict | None) -> dict | None:
@@ -27,6 +28,21 @@ def result_card(result: dict | None) -> dict | None:
         "status_label": domain.STATUS_LABELS.get(result["status"]) if result["status"] else None,
         "delivery_label": domain.DELIVERY_LABELS.get(result["delivery"]) if result["delivery"] else None,
     }
+
+
+def email_step(delivery: str) -> dict:
+    status = {"failed": "stopped", "sending": "working"}.get(delivery, "done")
+    return {"status": status, "detail": domain.DELIVERY_LABELS[delivery]}
+
+
+def delivery_update(request: dict, delivery: str) -> dict:
+    """The result card and email step again, for a screen that was answered while email was still going out."""
+    sent_information = request["kind"] == "information" and delivery == "sent"
+    result = result_card({
+        "outcome": domain.OUTCOME_BY_KIND[request["kind"]], "reference": request["reference"],
+        "status": "information_sent" if sent_information else request["status"], "delivery": delivery,
+    })
+    return {"result": result, "step": email_step(delivery)}
 
 
 def planned_action(state: dict) -> str:
@@ -135,7 +151,7 @@ def progress(state: dict) -> list[dict]:
 
     delivery = (result or {}).get("delivery")
     if delivery:
-        steps.append(step("email", "Send email", "stopped" if delivery == "failed" else "done", domain.DELIVERY_LABELS[delivery]))
+        steps.append(step("email", "Send email", **email_step(delivery)))
     else:
         steps.append(step("email", "Send email", "pending" if action["status"] in ("pending", "waiting", "optional") else "skipped"))
     return steps

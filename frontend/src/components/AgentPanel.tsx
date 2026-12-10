@@ -4,6 +4,7 @@ import Icon, { type IconName } from "./Icon";
 const MARK: Record<Step["status"], { icon: IconName | null; style: string; word: string }> = {
   done: { icon: "check", style: "bg-emerald-600 text-white", word: "Done" },
   waiting: { icon: "clock", style: "bg-brand-500 text-white", word: "Waiting for you" },
+  working: { icon: "mail", style: "bg-brand-500 text-white motion-safe:animate-pulse", word: "In progress" },
   optional: { icon: "mail", style: "border border-brand-400 bg-brand-50 text-brand-700", word: "Optional" },
   pending: { icon: null, style: "border border-dashed border-brand-200 bg-white", word: "Not yet" },
   skipped: { icon: null, style: "border border-line bg-sand", word: "Not needed" },
@@ -15,6 +16,7 @@ export function agentState(response: TurnResponse | null, busy: boolean) {
   const statuses = response?.progress?.map((s) => s.status) ?? [];
   if (statuses.includes("waiting")) return "Waiting for you";
   if (statuses.includes("stopped")) return "Stopped safely";
+  if (statuses.includes("working")) return "Sending email";
   return response ? "Finished" : "Ready";
 }
 

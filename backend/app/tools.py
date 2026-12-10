@@ -7,11 +7,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from pydantic import ValidationError
 
 from . import domain, knowledge
+
+log = logging.getLogger("triage.tools")
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,8 @@ class ToolRunner:
         self.store = store
         self.automation = automation
         self.settings = settings
+        # One worker keeps emails in order and never has two sends running at once.
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="email")
 
     def execute(self, state: dict, name: str, args: dict) -> dict:
         parsed = validate_call(state, name, args)
@@ -130,13 +136,8 @@ class ToolRunner:
             self._queue(request, "department", "new_request", student, state)
             self._queue(request, "student", "receipt", student, state)
         delivery = self.dispatch(request)
-
-        status = request["status"]
-        if kind == "information" and delivery == "sent":
-            self.store.set_status(request["id"], "prepared", "information_sent", "system")
-            status = "information_sent"
-        outcome = {"ticket": "request_submitted", "application": "application_submitted", "information": "information_prepared"}[kind]
-        return {"outcome": outcome, "reference": request["reference"], "status": status, "delivery": delivery}
+        status = self.store.get_request(request["reference"], student["id"])["status"]
+        return {"outcome": domain.OUTCOME_BY_KIND[kind], "reference": request["reference"], "status": status, "delivery": delivery}
 
     # ---- email
 
@@ -169,18 +170,39 @@ class ToolRunner:
         self.store.ensure_message(idempotency_key=key, request_id=request["id"], recipient_role=role, template=template, payload=payload)
 
     def dispatch(self, request: dict) -> str:
-        """Send every unsent message for a request and return the combined delivery status."""
-        for message in self.store.messages(request["id"]):
-            if not self.store.claim_message(message["id"]):
-                continue
-            workflow = {"new_request": "request_action", "status": "status_followup"}.get(message["template"], "student_notification")
-            try:
-                result = self.automation.send(workflow, message["payload"])
-                self.store.finish_message(message["id"], result.status, result.execution_id)
-            except Exception:
-                self.store.finish_message(message["id"], "failed", "")
-                raise
+        """Send every unsent message for a request and return the combined delivery status.
+
+        Messages are claimed here, so a second call cannot send them again. A slow provider is
+        called from the worker and the status stays "sending" until it has finished.
+        """
+        claimed = [m for m in self.store.messages(request["id"]) if self.store.claim_message(m["id"])]
+        if claimed and self.automation.background:
+            self._worker.submit(self._deliver, request, claimed)
+        else:
+            self._deliver(request, claimed)
+        return self.delivery(request)
+
+    def _deliver(self, request: dict, messages: list[dict]) -> None:
+        try:
+            for message in messages:
+                workflow = {"new_request": "request_action", "status": "status_followup"}.get(message["template"], "student_notification")
+                try:
+                    result = self.automation.send(workflow, message["payload"])
+                    self.store.finish_message(message["id"], result.status, result.execution_id)
+                except Exception as exc:  # one failure must not leave the others stuck in "sending"
+                    log.warning("email reference=%s workflow=%s error=%s", request["reference"], workflow, type(exc).__name__)
+                    self.store.finish_message(message["id"], "failed", "")
+            if request["kind"] == "information" and self.delivery(request) == "sent":
+                self.store.set_status(request["id"], "prepared", "information_sent", "system")
+        except Exception:  # nobody reads the worker's result, so say what went wrong here
+            log.exception("email reference=%s could not be recorded", request["reference"])
+
+    def delivery(self, request: dict) -> str:
         return combined_delivery(self.store.messages(request["id"]))
+
+    def drain(self, timeout: float = 30) -> None:
+        """Wait until every queued email has been attempted."""
+        self._worker.submit(lambda: None).result(timeout)
 
     def notify_status(self, request: dict, status: str) -> str:
         student = knowledge.students()[request["student_id"]]
@@ -190,7 +212,7 @@ class ToolRunner:
 
 def combined_delivery(messages: list[dict]) -> str:
     statuses = {m["delivery_status"] for m in messages}
-    for status in ("failed", "pending", "sending", "captured", "sent"):
+    for status in ("sending", "failed", "pending", "captured", "sent"):
         if status in statuses:
             return status
     return "pending"

@@ -45,7 +45,7 @@ export type Result = {
 export type Step = {
   key: string;
   label: string;
-  status: "done" | "waiting" | "pending" | "optional" | "skipped" | "stopped";
+  status: "done" | "waiting" | "pending" | "optional" | "skipped" | "stopped" | "working";
   detail: string;
   agent: string;
 };
@@ -59,6 +59,8 @@ export type TurnResponse = {
   progress: Step[];
   agent: string;
 };
+
+export type DeliveryUpdate = { result: Result; step: Pick<Step, "status" | "detail"> };
 
 export type RequestSummary = {
   reference: string;

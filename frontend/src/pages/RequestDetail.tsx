@@ -21,6 +21,15 @@ export default function RequestDetail() {
     loadEmails();
   }, [reference, loadEmails]);
 
+  // Keep checking while an email is still going out.
+  useEffect(() => {
+    if (detail?.delivery !== "sending") return;
+    const timer = setTimeout(() => {
+      api<Detail>(`/api/requests/${encodeURIComponent(reference)}`).then(setDetail).catch(() => setDetail({ ...detail }));
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [detail, reference]);
+
   const act = async (action: "simulate-update" | "retry-email") => {
     setBusy(true);
     setError("");

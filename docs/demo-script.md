@@ -4,7 +4,7 @@ Setup: start both servers (see the [README](../README.md)), open http://localhos
 
 Say first: "The institute, students, policies and offices are invented. Emails are captured, not sent." The yellow banner says the same.
 
-With `AUTOMATION_PROVIDER=n8n`, say instead: "Emails go through n8n to a test inbox." The demo outbox is not shown then, so open the Mailtrap inbox. On Mailtrap's free plan a request that sends two emails takes about 20 seconds.
+With `AUTOMATION_PROVIDER=n8n`, say instead: "Emails go through n8n to a test inbox." The demo outbox is not shown then, so open the Mailtrap inbox. The answer appears first and shows **Sending email**; on Mailtrap's free plan two emails can take about 20 seconds to turn into **Email sent**.
 
 ## 1. Campus Wi-Fi (about 90 s)
 

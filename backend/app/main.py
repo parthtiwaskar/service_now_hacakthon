@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import domain, knowledge
 from .adapters.llm import LLMError
+from .agent import present
 from .agent.graph import markdown_table
 from .config import Settings, get_settings
 from .services import Services
@@ -50,6 +51,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         allow_headers=["Authorization", "Content-Type"],
     )
     store = services.store
+    store.release_unfinished_messages()
 
     def student(authorization: str = Header(default="")) -> dict:
         student_id = read_token(settings.session_secret, authorization.removeprefix("Bearer ").strip())
@@ -161,11 +163,13 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @app.post("/api/requests/{reference}/retry-email")
     def retry_email(reference: str, s: dict = Depends(student)):
-        row = owned(reference, s)
-        delivery = services.runner.dispatch(row)
-        if row["kind"] == "information" and delivery == "sent":
-            store.set_status(row["id"], "prepared", "information_sent", "system")
+        services.runner.dispatch(owned(reference, s))
         return request_detail(reference, s)
+
+    @app.get("/api/requests/{reference}/delivery")
+    def delivery(reference: str, s: dict = Depends(student)):
+        row = owned(reference, s)
+        return present.delivery_update(row, services.runner.delivery(row))
 
     @app.get("/api/demo/outbox")
     def outbox(reference: str = "", s: dict = Depends(student)):

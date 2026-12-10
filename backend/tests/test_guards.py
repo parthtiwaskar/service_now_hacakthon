@@ -1,5 +1,6 @@
 """Guardrails: tool gate, verification, degraded services and the live adapters against fakes."""
 import json
+import threading
 from dataclasses import replace
 from datetime import date
 
@@ -132,10 +133,72 @@ def test_email_failure_keeps_the_request_and_allows_retry(tmp_path):
     student = Student(TestClient(create_app(settings, services)))
     student.say("The tap is leaking")
     done = student.say("Hostel C, room 214")
-    assert done["result"]["headline"] == "Request submitted" and done["result"]["delivery"] == "failed"
+    assert done["result"]["headline"] == "Request submitted"
+    reference = done["result"]["reference"]
+    services.runner.drain()
+    assert student.get(f"/api/requests/{reference}")["delivery"] == "failed"
     working["value"] = True
-    retried = student.post(f"/api/requests/{done['result']['reference']}/retry-email").json()
-    assert retried["delivery"] == "sent" and len(student.get("/api/requests")) == 1
+    student.post(f"/api/requests/{reference}/retry-email")
+    services.runner.drain()
+    assert student.get(f"/api/requests/{reference}")["delivery"] == "sent" and len(student.get("/api/requests")) == 1
+
+
+def test_the_answer_does_not_wait_for_email(tmp_path):
+    release, seen = threading.Event(), []
+
+    def handler(request):
+        release.wait(10)
+        seen.append(json.loads(request.content)["idempotency_key"])
+        return httpx.Response(200, json={"status": "sent", "execution_id": "1"})
+
+    settings = make_settings(tmp_path)
+    services = Services(settings)
+    services.runner.automation = n8n(handler)
+    student = Student(TestClient(create_app(settings, services)))
+    student.say("The tap is leaking")
+    done = student.say("Hostel C, room 214")
+    reference = done["result"]["reference"]
+    assert not seen and done["result"]["delivery"] == "sending"
+    assert next(s for s in done["progress"] if s["key"] == "email")["status"] == "working"
+    # asking again while the first send is still running must not queue a second copy
+    student.post(f"/api/requests/{reference}/retry-email")
+    release.set()
+    services.runner.drain()
+    assert len(seen) == 2 and len(set(seen)) == 2
+    update = student.get(f"/api/requests/{reference}/delivery")
+    assert update["result"]["delivery_label"] == "Email sent" and update["step"]["status"] == "done"
+
+
+def test_information_is_marked_emailed_only_once_it_has_gone(tmp_path):
+    release = threading.Event()
+
+    def handler(request):
+        release.wait(10)
+        return httpx.Response(200, json={"status": "sent", "execution_id": "1"})
+
+    settings = make_settings(tmp_path)
+    services = Services(settings)
+    services.runner.automation = n8n(handler)
+    student = Student(TestClient(create_app(settings, services)))
+    done = student.say("Send me my exam timetable")
+    reference = done["result"]["reference"]
+    assert done["result"]["status"] == "prepared"
+    release.set()
+    services.runner.drain()
+    assert student.get(f"/api/requests/{reference}")["status"] == "information_sent"
+    assert student.get(f"/api/requests/{reference}/delivery")["result"]["headline"] == "Information emailed"
+
+
+def test_a_send_cut_off_by_a_restart_can_be_retried(tmp_path):
+    settings = make_settings(tmp_path)
+    services = Services(settings)
+    student = Student(TestClient(create_app(settings, services)))
+    student.say("The tap is leaking")
+    reference = student.say("Hostel C, room 214")["result"]["reference"]
+    services.store._run("UPDATE outbound_messages SET delivery_status='sending'")
+    restarted = Student(TestClient(create_app(settings, Services(settings))))
+    assert restarted.get(f"/api/requests/{reference}")["delivery"] == "failed"
+    assert restarted.post(f"/api/requests/{reference}/retry-email").json()["delivery"] == "captured"
 
 
 def test_real_addresses_are_refused_unless_configured(tmp_path):
