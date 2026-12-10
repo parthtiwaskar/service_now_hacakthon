@@ -1,0 +1,12 @@
+# SYNTHETIC history so the tracker is not empty. Loaded by scripts/seed.py.
+requests:
+  - student_id: AIT-DEMO-002
+    category: hostel
+    kind: ticket
+    statuses: [submitted, acknowledged, in_progress]
+    details: {building: Hostel A, room: "108", issue_type: electrical, description: Ceiling fan makes a loud noise}
+  - student_id: AIT-DEMO-003
+    category: it_wifi
+    kind: ticket
+    statuses: [submitted, acknowledged, in_progress, completed_simulated]
+    details: {device: windows, location: Library, symptom: keeps_dropping}

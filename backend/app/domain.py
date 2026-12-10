@@ -1,0 +1,206 @@
+"""Business vocabulary: categories, slots, statuses and validated inputs.
+
+Everything here is deterministic. The model cannot add values to these lists.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from . import knowledge
+
+CATEGORY_LABELS = {
+    "it_wifi": "Campus Wi-Fi",
+    "exams": "Examinations",
+    "fees": "Fees",
+    "hostel": "Hostel maintenance",
+    "medical_leave": "Medical leave",
+}
+DEVICES = {"windows": "Windows laptop", "mac": "Mac", "android": "Android phone", "ios": "iPhone or iPad", "linux": "Linux laptop"}
+SYMPTOMS = {
+    "cannot_connect": "Cannot connect",
+    "no_internet": "Connected but no internet",
+    "slow": "Very slow",
+    "keeps_dropping": "Keeps disconnecting",
+}
+ISSUE_TYPES = {
+    "plumbing": "Plumbing or water",
+    "electrical": "Electrical",
+    "furniture": "Furniture, door or window",
+    "cleaning": "Cleaning or pests",
+    "other": "Other",
+}
+FEE_TOPICS = {"payment_pending": "Payment not showing", "receipt": "Fee receipt", "late_fee": "Late fee", "refund": "Refund", "other": "Other fee question"}
+
+REQUIRED_SLOTS = {
+    "it_wifi": ["device", "location", "symptom"],
+    "exams": ["programme", "semester"],
+    "fees": ["topic"],
+    "hostel": ["building", "room", "issue_type", "description"],
+    "medical_leave": [],  # collected by the application form
+}
+SLOT_LABELS = {
+    "device": "Device",
+    "location": "Location",
+    "symptom": "What happens",
+    "programme": "Programme",
+    "semester": "Semester",
+    "topic": "Topic",
+    "building": "Building",
+    "room": "Room",
+    "issue_type": "Issue type",
+    "description": "Description",
+    "leave_from": "First day",
+    "leave_to": "Last day",
+    "courses": "Courses",
+    "attachment": "Attachment",
+}
+
+STATUS_FLOW = {
+    "ticket": ["submitted", "acknowledged", "in_progress", "completed_simulated"],
+    "application": ["leave_submitted", "pending_review"],  # deliberately no approved/rejected
+    "information": ["prepared", "information_sent"],
+}
+STATUS_LABELS = {
+    "submitted": "Submitted",
+    "acknowledged": "Acknowledged (simulated)",
+    "in_progress": "In progress (simulated)",
+    "completed_simulated": "Marked complete (simulated)",
+    "leave_submitted": "Submitted",
+    "pending_review": "Pending review",
+    "prepared": "Prepared",
+    "information_sent": "Information emailed",
+}
+KIND_BY_CATEGORY = {"it_wifi": "ticket", "hostel": "ticket", "medical_leave": "application", "exams": "information", "fees": "information"}
+REFERENCE_PREFIX = {"it_wifi": "IT", "hostel": "FAC", "medical_leave": "ML", "exams": "INFO", "fees": "INFO"}
+DELIVERY_LABELS = {
+    "pending": "Email not sent yet",
+    "sending": "Sending email",
+    "sent": "Email sent",
+    "captured": "Captured in the demo outbox. No real email was sent",
+    "failed": "Email could not be sent",
+}
+
+
+def next_status(kind: str, current: str) -> str | None:
+    """Statuses a student can advance with the demo simulator."""
+    if kind == "information":
+        return None
+    flow = STATUS_FLOW[kind]
+    index = flow.index(current)
+    return flow[index + 1] if index + 1 < len(flow) else None
+
+
+def clean_slot(name: str, value: object) -> str | int | None:
+    """Return the validated value, or None when it is not acceptable."""
+    if value is None:
+        return None
+    if name == "semester":
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            return None
+        return number if 1 <= number <= 8 else None
+    text = " ".join(str(value).split())
+    if not text:
+        return None
+    choices = {"device": DEVICES, "symptom": SYMPTOMS, "issue_type": ISSUE_TYPES, "topic": FEE_TOPICS}
+    if name in choices:
+        return text if text in choices[name] else None
+    if name == "location":
+        return text if text in knowledge.campus()["buildings"] else None
+    if name == "building":
+        return text if text in knowledge.hostel_buildings() else None
+    if name == "room":
+        return text.upper() if re.fullmatch(r"[A-Za-z]?-?\d{2,4}", text) else None
+    if name == "description":
+        return text[:200] if len(text) >= 3 else None
+    if name == "programme":
+        return text[:60]
+    return None
+
+
+def display_value(name: str, value: object) -> str:
+    choices = {"device": DEVICES, "symptom": SYMPTOMS, "issue_type": ISSUE_TYPES, "topic": FEE_TOPICS}
+    return choices.get(name, {}).get(str(value), str(value))
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ITRequestArgs(StrictModel):
+    device: str
+    location: str
+    symptom: str
+
+    @field_validator("device", "location", "symptom")
+    @classmethod
+    def _valid(cls, value: str, info):
+        cleaned = clean_slot(info.field_name, value)
+        if cleaned is None:
+            raise ValueError("not an allowed value")
+        return cleaned
+
+
+class FacilitiesArgs(StrictModel):
+    building: str
+    room: str
+    issue_type: str
+    description: str = Field(max_length=200)
+
+    @field_validator("building", "room", "issue_type", "description")
+    @classmethod
+    def _valid(cls, value: str, info):
+        cleaned = clean_slot(info.field_name, value)
+        if cleaned is None:
+            raise ValueError("not an allowed value")
+        return cleaned
+
+
+class EmailInfoArgs(StrictModel):
+    topic: str = Field(min_length=1, max_length=80)
+    citation_ids: list[str] = Field(min_length=1, max_length=10)
+
+
+class NoArgs(StrictModel):
+    pass
+
+
+class LeaveForm(StrictModel):
+    leave_from: date
+    leave_to: date
+    courses: list[str] = Field(min_length=1, max_length=10)
+    demo_declaration: bool
+    attachment_id: str = ""
+
+    def errors(self, student: dict, today: date) -> dict[str, str]:
+        rules = knowledge.campus()["medical_leave"]
+        errors: dict[str, str] = {}
+        if self.leave_to < self.leave_from:
+            errors["leave_to"] = "The last day cannot be before the first day."
+        elif (self.leave_to - self.leave_from).days + 1 > rules["max_days"]:
+            errors["leave_to"] = f"One application can cover at most {rules['max_days']} days."
+        if self.leave_from < today - timedelta(days=rules["apply_within_days"]):
+            errors["leave_from"] = f"Apply within {rules['apply_within_days']} days of the first day of leave."
+        elif self.leave_from > today + timedelta(days=90):
+            errors["leave_from"] = "The first day is too far in the future."
+        known = {c["code"] for c in student["courses"]}
+        if not set(self.courses) <= known:
+            errors["courses"] = "Choose only courses on your demo profile."
+        if not self.demo_declaration:
+            errors["demo_declaration"] = "Confirm that you are using demo data only."
+        if self.attachment_id != rules["attachment"]["id"]:
+            errors["attachment_id"] = "Attach the fictional placeholder certificate."
+        return errors
+
+
+class TurnRequest(StrictModel):
+    type: Literal["message", "fix_feedback", "leave_form", "email_request"]
+    client_turn_id: str = Field(min_length=8, max_length=64)
+    text: str = Field(default="", max_length=1000)
+    fixed: bool | None = None
+    form: LeaveForm | None = None

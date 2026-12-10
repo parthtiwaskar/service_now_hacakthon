@@ -1,0 +1,168 @@
+# Aurelia Student Support (hackathon demo)
+
+A student-facing support and triage agent for a **fictional** institute. A student describes a problem, the assistant asks for what is missing, answers from synthetic policies with citations, takes an allowed demo action, emails through n8n and shows a trackable result.
+
+**Everything is synthetic.** A submitted demo request is not a resolved issue, and nothing here approves anything.
+
+- Design: [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/architecture/](docs/architecture/)
+- Walkthrough: [docs/demo-script.md](docs/demo-script.md)
+- [Known limitations](#known-limitations)
+
+## What has been verified
+
+| Part | State |
+|---|---|
+| Mock mode: backend, UI, four scenarios | Tested (automated tests and in a browser) |
+| Supabase store | Tested against a local PostgreSQL, not against Supabase itself |
+| n8n workflows | Code nodes tested with Node. **Not yet imported into a running n8n** |
+| Pinecone adapter | Search calls checked against a local fake with the real SDK. **Not run against an account** |
+| Groq adapter | Request shapes tested with a fake. **Not run against Groq** |
+| Neo4j adapter | **Not run** |
+| Vercel and Render | Config provided. **Not deployed** |
+
+## Run locally (mock mode, no accounts)
+
+Needs Python 3.11 or later and Node 20.19 or later. Run all commands from the project folder.
+
+```bash
+python3 -m venv backend/.venv
+```
+
+```bash
+backend/.venv/bin/python -m pip install -r backend/requirements-dev.txt
+```
+
+```bash
+npm --prefix frontend install
+```
+
+Start the API in one terminal:
+
+```bash
+backend/.venv/bin/python -m uvicorn app.main:create_app --factory --app-dir backend --port 8010
+```
+
+Start the web app in another, then open http://localhost:5173:
+
+```bash
+npm --prefix frontend run dev
+```
+
+Optional example history for the tracker:
+
+```bash
+backend/.venv/bin/python scripts/seed.py --samples
+```
+
+To reset the demo, stop the API and delete `backend/var/demo.sqlite3`. After an API restart, choose a student again (mock mode creates a new session secret each time).
+
+### Tests
+
+```bash
+backend/.venv/bin/python -m pytest backend/tests
+```
+
+```bash
+npm --prefix frontend run build
+```
+
+### What mock mode does
+
+| Service | Stand-in |
+|---|---|
+| Groq | Rule-based understanding and extractive answers. It handles the demo scenarios and close variants, not open language |
+| Pinecone | Keyword (BM25) plus character-trigram search over the policy files |
+| Neo4j | In-memory graph from the same files |
+| Supabase | SQLite |
+| n8n | Emails are stored in a demo outbox and shown on the request page. Nothing is sent |
+
+The LangGraph workflow, tool gate, citation checks and status rules are the same code in both modes.
+
+## Connect real services
+
+Copy `.env.example` to `.env`. Turn on one service at a time with its `*_PROVIDER` variable, then check `GET /health`. The API refuses to start if a selected service is missing settings, and live services never fall back to mock results.
+
+### 1. Supabase
+
+1. Create a project and copy the **session pooler** connection string (port 5432) into `SUPABASE_DB_URL`.
+2. Set `STORE_PROVIDER=supabase`.
+3. Create the tables and seed:
+
+```bash
+backend/.venv/bin/python scripts/seed.py --migrate --samples
+```
+
+Row level security is enabled with no policies, so the public API keys can read nothing. Only the backend connects.
+
+### 2. Pinecone
+
+1. Set `PINECONE_API_KEY`. Region and models are configurable.
+2. Load the policies. The script creates a document index with integrated dense and sparse embedding if it does not exist:
+
+```bash
+backend/.venv/bin/python scripts/ingest.py --pinecone
+```
+
+3. Wait about a minute, then set `RETRIEVER_PROVIDER=pinecone`.
+
+An index's schema cannot be changed. To change an embedding model, use a new index name. `RERANK_MIN_SCORE` has a provisional default: check it against your own test questions.
+
+### 3. Neo4j
+
+1. Create an Aura instance and set `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` (and `NEO4J_DATABASE` if it differs).
+2. Load the graph, then set `GRAPH_PROVIDER=neo4j`:
+
+```bash
+backend/.venv/bin/python scripts/ingest.py --neo4j
+```
+
+### 4. Groq
+
+Set `GROQ_API_KEY` and `LLM_PROVIDER=groq`. Defaults are `openai/gpt-oss-120b` and `openai/gpt-oss-20b`. Check [Groq's deprecations page](https://console.groq.com/docs/deprecations) before demo day.
+
+### 5. n8n
+
+1. In n8n Cloud, or locally with `docker compose up -d`, import the three files in `n8n/`.
+2. Create a **Header Auth** credential: name `X-Triage-Secret`, value a long random string. Select it on each Webhook node.
+3. Create an **SMTP** credential and select it on each Send email node. For the local stack use host `mailpit`, port `1025`, no authentication, no TLS, and read mail at http://localhost:8025.
+4. Set the From address on the Send email nodes to one your SMTP server accepts.
+5. **Activate** all three workflows. Duplicate protection is stored only for active workflows.
+6. Set `N8N_BASE_URL`, `N8N_WEBHOOK_SECRET` (the same value) and `AUTOMATION_PROVIDER=n8n`.
+
+**Where email goes.** By default every address ends in `.example`, which cannot be delivered. To receive real test mail, set `EMAIL_RECIPIENT_OVERRIDE` to an inbox you own: all messages, including department ones, go only there.
+
+## Deploy
+
+**API on Render.** Create a Blueprint from `render.yaml`. Deploy the whole repository, not just `backend/`, because the policy and seed files are read at runtime. Set `CORS_ORIGINS` and `FRONTEND_BASE_URL` to the Vercel URL, add the service variables, and set `APP_MODE=live` once every service is configured.
+
+**Web on Vercel.** Set the project root to `frontend/`, framework Vite, and `VITE_API_BASE_URL` to the Render URL. `vercel.json` handles page routes.
+
+A mock deployment on Render's temporary disk loses its data on restart, so use Supabase for anything you want to keep. Free tiers can sleep: open the app a few minutes before presenting.
+
+## Project layout
+
+```text
+ARCHITECTURE.md, docs/    design and demo script
+backend/app/              API, LangGraph workflow, tools, adapters
+backend/tests/            scenarios, guardrails, workflow and adapter checks
+data/policies/, data/seed/  synthetic documents and records
+frontend/                 React + TypeScript + Tailwind
+n8n/                      importable workflows
+scripts/                  ingest.py, seed.py
+supabase/migrations/      schema
+```
+
+## Known limitations
+
+- No real authentication. Anyone can pick any synthetic student.
+- No staff side, so every status after submission is simulated by a button.
+- No connection to any real campus system.
+- Mock mode is rule based. Unusual phrasing can be misread or declined.
+- Live services listed above as not run may need adjustments on first contact.
+- With Groq on, student text is sent to Groq. With Pinecone on, search queries go to Pinecone. Use made-up details only.
+- The application does not store raw chat messages, but a hostel description is saved with its request, and the browser tab keeps the chat until it is closed.
+- Safety screening is a short phrase list plus the model's flag. It is not a safety system.
+- Email de-duplication can repeat one message if n8n stops between sending and recording. The ledger keeps the latest 500 keys.
+- The leave form uses a fixed placeholder instead of file upload.
+- The exam timetable fixtures expire on 2027-02-28. After that the assistant correctly refuses to quote them: update the dates, or set `DEMO_TODAY`.
+- English only. No load testing. The 50 to 100 request evaluation set from the brief has not been built, so no accuracy figures are claimed.

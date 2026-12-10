@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+
+import { api, ApiError } from "../api";
+import type { OutboxEmail, RequestDetail as Detail } from "../types";
+
+export default function RequestDetail() {
+  const { reference = "" } = useParams();
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [emails, setEmails] = useState<OutboxEmail[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  // The outbox only exists in mock mode, so a failure there is not an error.
+  const loadEmails = useCallback(() => {
+    api<OutboxEmail[]>(`/api/demo/outbox?reference=${encodeURIComponent(reference)}`).then(setEmails).catch(() => setEmails([]));
+  }, [reference]);
+
+  useEffect(() => {
+    api<Detail>(`/api/requests/${encodeURIComponent(reference)}`).then(setDetail).catch((e: ApiError) => setError(e.message));
+    loadEmails();
+  }, [reference, loadEmails]);
+
+  const act = async (action: "simulate-update" | "retry-email") => {
+    setBusy(true);
+    setError("");
+    try {
+      setDetail(await api<Detail>(`/api/requests/${encodeURIComponent(reference)}/${action}`, undefined, "POST"));
+      loadEmails();
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Link to="/requests" className="text-sm text-indigo-800 underline">
+        ← All requests
+      </Link>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {!detail && !error && <p>Loading…</p>}
+      {detail && (
+        <>
+          <section className="card space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="font-mono text-xl font-bold">{detail.reference}</h1>
+              <span className="badge-sim">Simulated</span>
+            </div>
+            <p>
+              {detail.category} · Status: <strong>{detail.status_label}</strong>
+            </p>
+            <p className="text-sm">{detail.delivery_label}.</p>
+            {(detail.delivery === "failed" || detail.delivery === "pending") && (
+              <button className="btn-secondary" disabled={busy} onClick={() => act("retry-email")}>
+                Retry email
+              </button>
+            )}
+            <dl className="grid grid-cols-[max-content_1fr] gap-x-3 text-sm">
+              {detail.details.map((d) => (
+                <div key={d.label} className="contents">
+                  <dt className="text-slate-600">{d.label}</dt>
+                  <dd>{d.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          <section className="card">
+            <h2 className="mb-3 font-bold">Timeline</h2>
+            <ol className="space-y-3 border-l-2 border-indigo-200 pl-4">
+              {detail.timeline.map((e) => (
+                <li key={e.status}>
+                  <span className="font-semibold">{e.label}</span>
+                  <span className="block text-xs text-slate-600">
+                    {new Date(e.at).toLocaleString()}
+                    {e.simulated && " · added by the demo simulator"}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {detail.can_simulate && (
+              <button className="btn-secondary mt-4" disabled={busy} onClick={() => act("simulate-update")}>
+                Simulate next update (demo): {detail.next_status_label}
+              </button>
+            )}
+            {detail.status === "pending_review" && (
+              <p className="mt-3 text-sm text-slate-700">
+                This demo stops at “Pending review”. Only the Academic Office could decide an application.
+              </p>
+            )}
+          </section>
+
+          {emails.length > 0 && (
+            <section className="card space-y-2">
+              <h2 className="font-bold">Demo outbox</h2>
+              <p className="text-sm text-slate-600">These emails were captured for the demo and were not sent.</p>
+              {emails.map((m, i) => (
+                <details key={i} className="rounded-lg border border-slate-200 p-2">
+                  <summary className="cursor-pointer text-sm font-semibold">
+                    {m.subject} <span className="font-normal text-slate-600">to {m.to}</span>
+                  </summary>
+                  <pre className="mt-2 font-sans text-sm whitespace-pre-wrap break-words">{m.body}</pre>
+                </details>
+              ))}
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

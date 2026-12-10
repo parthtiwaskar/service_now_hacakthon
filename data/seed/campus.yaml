@@ -1,0 +1,36 @@
+# SYNTHETIC data for the fictional Aurelia Institute of Technology.
+institute: Aurelia Institute of Technology
+synthetic: true
+
+buildings:
+  - Library
+  - Academic Block A
+  - Academic Block B
+  - Cafeteria
+  - Hostel A
+  - Hostel B
+  - Hostel C
+
+# Single source of truth for routing. Seeds the database and the policy graph.
+departments:
+  - {id: it_helpdesk, name: IT Helpdesk, category: it_wifi, inbox: it-helpdesk@demo.example}
+  - {id: exam_cell, name: Examination Cell, category: exams, inbox: exam-cell@demo.example}
+  - {id: accounts_office, name: Accounts Office, category: fees, inbox: accounts@demo.example}
+  - {id: facilities, name: Hostel and Facilities Office, category: hostel, inbox: facilities@demo.example}
+  - {id: academic_office, name: Academic Office, category: medical_leave, inbox: academic-office@demo.example}
+
+required_documents:
+  student_id_card: Student ID card
+  hall_ticket: Printed hall ticket
+  payment_reference: Payment reference number
+  building: Building name
+  room_number: Room number
+  leave_form: Medical leave application form
+  medical_certificate: Medical certificate (fictional placeholder in this demo)
+
+medical_leave:
+  max_days: 15
+  apply_within_days: 30
+  attachment:
+    id: demo-certificate
+    label: Fictional placeholder certificate (not a medical document)

@@ -1,0 +1,188 @@
+{
+  "name": "Triage demo: student notification",
+  "nodes": [
+    {
+      "id": "bb37030f-b58d-5879-b8be-7f4c7d777cba",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "triage-student-notification",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "87a6fcf0-a95e-5045-b763-b02556c638a1"
+    },
+    {
+      "id": "72637c05-4fa3-59e3-bbaf-7a1861167097",
+      "name": "Validate and check ledger",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Validate the backend event, choose the recipient and check the sent-key ledger.\n// Test inboxes only: edit these lists on purpose if you configure other addresses.\nconst DEPARTMENT_INBOXES = {\n  it_wifi: 'it-helpdesk@demo.example',\n  exams: 'exam-cell@demo.example',\n  fees: 'accounts@demo.example',\n  hostel: 'facilities@demo.example',\n  medical_leave: 'academic-office@demo.example',\n};\nconst SAFE_DOMAIN = /@([a-z0-9-]+\\.)*(example|test)$/i;\n\nconst body = $input.first().json.body || {};\nfor (const field of ['idempotency_key', 'reference', 'category', 'subject', 'body', 'recipient_role']) {\n  if (typeof body[field] !== 'string' || !body[field]) throw new Error('Missing field: ' + field);\n}\nif (body.simulated !== true) throw new Error('Only simulated events are accepted');\nif (!(body.category in DEPARTMENT_INBOXES)) throw new Error('Unknown category');\nif (body.recipient_role !== 'student') throw new Error('Wrong recipient role for this workflow');\nif (!body.subject.startsWith('[DEMO]')) throw new Error('Subject must be marked as demo');\n\n// override_recipient is the explicitly configured test inbox.\nconst to = body.override_recipient\n  || (body.recipient_role === 'department' ? DEPARTMENT_INBOXES[body.category] : body.recipient);\nif (!to || /[,;\\s]/.test(to)) throw new Error('A single recipient is required');\nif (!body.override_recipient && !SAFE_DOMAIN.test(to)) throw new Error('Recipient is not a test address');\n\nconst ledger = $getWorkflowStaticData('global');\nledger.sent = ledger.sent || {};\nconst previous = ledger.sent[body.idempotency_key];\nreturn [{ json: {\n  duplicate: Boolean(previous),\n  previous: previous || null,\n  key: body.idempotency_key,\n  reference: body.reference,\n  to,\n  subject: body.subject,\n  body: body.body,\n} }];\n"
+      }
+    },
+    {
+      "id": "ac3b5815-de77-539a-8979-a19ee3eef8a1",
+      "name": "Already sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.duplicate }}",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d2ee8ce0-6f9a-597e-b691-a50c597039fc",
+      "name": "Respond duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        -140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "options": {},
+        "responseBody": "={{ JSON.stringify({ status: 'duplicate', execution_id: $json.previous, reference: $json.reference }) }}"
+      }
+    },
+    {
+      "id": "542e7130-4727-5285-bed9-4c534d9f85e4",
+      "name": "Send email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "support-demo@demo.example",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "c4fea85d-face-53bd-a02e-f26732f77a99",
+      "name": "Record key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Remember the key only after the email node succeeded.\nconst item = $('Validate and check ledger').first().json;\nconst ledger = $getWorkflowStaticData('global');\nledger.sent = ledger.sent || {};\nledger.sent[item.key] = String($execution.id);\nconst keys = Object.keys(ledger.sent);\nfor (const old of keys.slice(0, Math.max(0, keys.length - 500))) delete ledger.sent[old];\nreturn [{ json: { status: 'sent', execution_id: String($execution.id), reference: item.reference } }];\n"
+      }
+    },
+    {
+      "id": "7a66541d-39ae-5b03-8cd6-e3cb428994fe",
+      "name": "Respond sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "options": {},
+        "responseBody": "={{ JSON.stringify($json) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate and check ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and check ledger": {
+      "main": [
+        [
+          {
+            "node": "Already sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already sent?": {
+      "main": [
+        [
+          {
+            "node": "Respond duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send email": {
+      "main": [
+        [
+          {
+            "node": "Record key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record key": {
+      "main": [
+        [
+          {
+            "node": "Respond sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

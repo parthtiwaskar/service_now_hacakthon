@@ -1,0 +1,36 @@
+# SYNTHETIC student profiles. Fake IDs and reserved .example email addresses.
+students:
+  - id: AIT-DEMO-001
+    name: Asha Verma
+    email: asha.verma@students.demo.example
+    programme: B.Tech CSE
+    semester: 5
+    hostel: Hostel C
+    room: "214"
+    courses:
+      - {code: CS501, name: Operating Systems}
+      - {code: CS502, name: Computer Networks}
+      - {code: CS503, name: Database Systems}
+      - {code: HS501, name: Professional Ethics}
+  - id: AIT-DEMO-002
+    name: Rohan Iyer
+    email: rohan.iyer@students.demo.example
+    programme: B.Tech ECE
+    semester: 3
+    hostel: Hostel A
+    room: "108"
+    courses:
+      - {code: EC301, name: Signals and Systems}
+      - {code: EC302, name: Analog Circuits}
+      - {code: MA301, name: Probability and Statistics}
+  - id: AIT-DEMO-003
+    name: Meera Nair
+    email: meera.nair@students.demo.example
+    programme: B.Tech ME
+    semester: 7
+    hostel: Hostel B
+    room: "305"
+    courses:
+      - {code: ME701, name: Heat Transfer}
+      - {code: ME702, name: Machine Design}
+      - {code: ME703, name: Manufacturing Systems}
