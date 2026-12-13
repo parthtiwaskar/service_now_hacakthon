@@ -129,7 +129,7 @@ backend/app/
   agent/team.py        the five topic agents and what each may touch
   agent/present.py     turns workflow state into what the student sees
   adapters/            llm, retriever, graph, automation
-backend/tests/         92 tests
+backend/tests/         93 tests
 frontend/src/
   main.tsx             page routes
   api.ts               fetch wrapper and session

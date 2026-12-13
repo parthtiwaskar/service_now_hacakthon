@@ -2,11 +2,13 @@
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 
 from conftest import make_settings
 from app.adapters.retriever import PineconeRetriever
+from app.knowledge import load_chunks
 
 pinecone = pytest.importorskip("pinecone")
 SEEN: list[tuple[str, dict]] = []
@@ -41,3 +43,22 @@ def test_dense_and_sparse_search_requests(tmp_path):
     assert [b["score_by"][0]["type"] for _, b in SEEN] == ["embed", "sparse_embed"]
     assert SEEN[0][1]["filter"] == {"category": {"$eq": "it_wifi"}}
     assert SEEN[0][0].endswith("/documents/search")
+
+
+def test_reranker_is_told_the_other_name_the_student_used(tmp_path):
+    sent: list[str] = []
+
+    def rerank(**request):
+        sent.append(request["documents"][0]["chunk_text"])
+        return SimpleNamespace(data=[SimpleNamespace(index=0, score=0.5)])
+
+    retriever = object.__new__(PineconeRetriever)
+    retriever.settings = make_settings(tmp_path)
+    retriever.pc = SimpleNamespace(inference=SimpleNamespace(rerank=rerank))
+    hall_ticket = next(c for c in load_chunks() if c.id == "EXAM-RULES@1.0#1")
+
+    retriever.rerank("When can I download my admit-card?", [hall_ticket], 1)
+    retriever.rerank("Where do I get my hall ticket?", [hall_ticket], 1)
+
+    assert sent[0].endswith("Also called: admit card.")
+    assert "Also called" not in sent[1]  # other questions are scored on the text alone, as before

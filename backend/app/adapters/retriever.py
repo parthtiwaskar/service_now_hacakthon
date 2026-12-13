@@ -133,13 +133,30 @@ class PineconeRetriever:
         result = _retry(lambda: self.pc.inference.rerank(
             model=self.settings.pinecone_rerank_model,
             query=query,
-            documents=[{"id": c.id, "chunk_text": f"{c.title}. {c.section_title}.\n{c.text}"} for c in chunks],
+            documents=[{"id": c.id, "chunk_text": _as_read_by_reranker(c, query)} for c in chunks],
             rank_fields=["chunk_text"],
             top_n=min(top_n, len(chunks)),
             return_documents=False,
             parameters={"truncate": "END"},
         ))
         return [(chunks[row.index].id, float(row.score)) for row in result.data]
+
+
+def _words(text: str) -> str:
+    return f" {' '.join(re.findall(r'[a-z0-9]+', text.lower()))} "
+
+
+def _as_read_by_reranker(chunk: Chunk, query: str) -> str:
+    """A section's text, plus any of its other names that the student used.
+
+    The reranker cannot know that our "hall ticket" is also an "admit card", and scores the right section as unrelated.
+    Only keywords found in the question are added: adding them all would move every score, and the lowest passing
+    score (min_score) was measured without them.
+    """
+    text = f"{chunk.title}. {chunk.section_title}.\n{chunk.text}"
+    asked = _words(query)
+    used = [keyword for keyword in chunk.keywords if _words(keyword) in asked]
+    return f"{text}\nAlso called: {', '.join(used)}." if used else text
 
 
 def _retry(call, attempts: int = 3):

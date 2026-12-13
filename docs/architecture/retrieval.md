@@ -78,7 +78,7 @@ score(chunk) = sum over result lists of 1 / (60 + rank)
 
 Rank-based fusion avoids comparing dense and sparse scores, which are on different scales.
 
-**Rerank.** `pc.inference.rerank` with `bge-reranker-v2-m3` (available on the Starter plan, 1024-token input limit). `pinecone-rerank-v0` is deprecated. If reranking fails, the RRF order is used and the strength check uses rank agreement between the two searches.
+**Rerank.** `pc.inference.rerank` with `bge-reranker-v2-m3` (available on the Starter plan, 1024-token input limit). `pinecone-rerank-v0` is deprecated. If reranking fails, the RRF order is used and the strength check uses rank agreement between the two searches. Each section is reranked as its title and text. A section keyword that appears in the question is added as "Also called: …", because the reranker cannot know that a hall ticket is also an admit card. Only used keywords are added, so other scores do not move.
 
 ## 5. Neo4j model
 
