@@ -17,7 +17,8 @@ TODAY = date(2026, 12, 10)
 def make_settings(tmp_path, **overrides) -> Settings:
     values = dict(app_mode="mock", sqlite_path=str(tmp_path / "test.sqlite3"), session_secret="test-secret",
                   demo_today=TODAY, llm_provider="mock", retriever_provider="mock", graph_provider="mock",
-                  store_provider="sqlite", automation_provider="mock", email_recipient_override="")
+                  store_provider="sqlite", automation_provider="mock", email_recipient_override="",
+                  rate_limit_per_minute=0, rate_limit_per_day=0)  # tests that need the limits set them
     return Settings(_env_file=None, **(values | overrides))
 
 

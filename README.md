@@ -180,11 +180,13 @@ supabase/migrations/      schema
 ## Known limitations
 
 - No real authentication. Anyone can pick any synthetic student.
+- Phone numbers, ID and card numbers, email addresses, passwords and one-time codes are removed from a typed message by pattern matching. Names, addresses and health details are not, and neither is a password written without the word "password".
+- Message limits are simple: 10 a minute from one address and 150 a day in total (`RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`). Counts are held in memory, so a restart clears them. A determined visitor could fake their address, which the daily limit still covers.
 - No staff side, so every status after submission is simulated by a button.
 - No connection to any real campus system.
 - Mock mode is rule based. On 24 new wordings it first got 14 right. Those gaps are fixed, so the current 24 of 24 and 87 of 87 are not accuracy figures: expect new phrasing to be misread or declined more often.
 - The hosting setup has not been run and may need adjustments on first contact.
-- With Groq on, student text is sent to Groq. With Pinecone on, search queries go to Pinecone. Use made-up details only.
+- With Groq on, student text is sent to Groq. With Pinecone on, search queries go to Pinecone. Private details are removed first, as far as the patterns above reach. Use made-up details only.
 - The application does not store raw chat messages, but a hostel description is saved with its request, and the browser tab keeps the chat until it is closed.
 - Safety screening is a short phrase list plus the model's flag. It is not a safety system.
 - Email de-duplication can repeat one message if n8n stops between sending and recording. The ledger keeps the latest 500 keys.

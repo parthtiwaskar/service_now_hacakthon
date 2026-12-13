@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import knowledge
+from . import knowledge, safety
 
 CATEGORY_LABELS = {
     "it_wifi": "IT and Wi-Fi",
@@ -218,3 +218,9 @@ class TurnRequest(StrictModel):
     text: str = Field(default="", max_length=1000)
     fixed: bool | None = None
     form: LeaveForm | None = None
+
+    @field_validator("text")
+    @classmethod
+    def _without_private_details(cls, value: str) -> str:
+        # Here, so the model, the database, the emails and the logs only ever get the cleaned text.
+        return safety.redact(value)

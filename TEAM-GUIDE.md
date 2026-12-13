@@ -120,7 +120,8 @@ backend/app/
   services.py          builds the adapters, runs one student turn
   config.py            all settings and provider switches
   domain.py            the fixed vocabulary: topics, details, statuses, input shapes
-  safety.py            urgent phrases and blocked claims
+  safety.py            urgent phrases, blocked claims, removing private details
+  limits.py            how many messages are allowed
   tools.py             which action is allowed, creating requests, queuing email
   store.py             all SQL (SQLite and Postgres)
   knowledge.py         reads policy files and seed data
@@ -128,7 +129,7 @@ backend/app/
   agent/team.py        the five topic agents and what each may touch
   agent/present.py     turns workflow state into what the student sees
   adapters/            llm, retriever, graph, automation
-backend/tests/         57 tests
+backend/tests/         92 tests
 frontend/src/
   main.tsx             page routes
   api.ts               fetch wrapper and session
@@ -535,6 +536,8 @@ The student always comes from the signed token, never from the request body. Rec
 | `GET /api/policies`, `GET /api/policies/{doc}/{version}` | Library and sources |
 | `GET /api/demo/outbox` | Captured emails, mock mode only |
 
+Messages are limited, because each one spends Groq and Pinecone quota: 10 a minute from one address and 150 a day from everyone together. Past that the answer is `429` with a plain explanation, and nothing runs. An urgent message is never held back. Change `RATE_LIMIT_PER_MINUTE` and `RATE_LIMIT_PER_DAY` in `.env` (0 means no limit). The counts are held in memory, so restarting the backend clears them.
+
 A turn response:
 
 ```json
@@ -584,10 +587,12 @@ React 19, TypeScript, Tailwind, Vite. It holds **no business rules and no secret
 | Real email addresses are refused by default | `tools._recipient`, n8n validation | `test_guards.py`, `test_n8n.py` |
 | Students see only their own records | `main.py` | `test_flows.py` |
 | Raw messages are not stored | `TurnContext`, `TRANSIENT` | `test_flows.py` |
+| Phone, ID and card numbers, emails, passwords and one-time codes are removed before anything reads a message | `safety.redact`, `TurnRequest` | `test_privacy.py` |
+| Strangers cannot run up the Groq and Pinecone quotas | `limits.py`, `main.py` | `test_limits.py` |
 
 **Remember when demoing**
 
-- With Groq on, what you type **is sent to Groq**. Use made-up details only.
+- With Groq on, what you type **is sent to Groq**. Private details are removed by pattern first, but names and health details are not. Use made-up details only.
 - There is **no real login**. Anyone can pick any synthetic student.
 - The urgent check is a short phrase list plus a model flag. It is **not** a safety system.
 - Secrets live only in `.env` (never committed) and in n8n's credential store. The repository is public: check before every push.
@@ -686,7 +691,7 @@ Free-tier limits we hit: Groq allows about 8,000 tokens per minute per model, so
 
 - Run **one API instance only**. The conversation lock, the email worker and the restart clean-up all assume it.
 - Emails queue behind each other, and after a hard restart, unfinished emails are marked failed and need a manual retry.
-- Real authentication and per-user rate limits.
+- Real authentication, and message limits that survive a restart and work across several servers.
 - Calibrate retrieval scores on a labelled set, and load test.
 - English only.
 

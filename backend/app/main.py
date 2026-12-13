@@ -10,11 +10,12 @@ import time
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import domain, knowledge
+from . import domain, knowledge, safety
 from .adapters.llm import LLMError
 from .agent import present
 from .agent.graph import markdown_table
 from .config import Settings, get_settings
+from .limits import TurnLimiter
 from .services import Services
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     )
     store = services.store
     store.release_unfinished_messages()
+    limiter = TurnLimiter(settings.rate_limit_per_minute, settings.rate_limit_per_day)
 
     def student(authorization: str = Header(default="")) -> dict:
         student_id = read_token(settings.session_secret, authorization.removeprefix("Bearer ").strip())
@@ -121,6 +123,12 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             errors = turn.form.errors(s, settings.today())
             if errors:
                 raise HTTPException(422, {"fields": errors})
+        # An urgent message is answered by a fixed rule with no model call, so it is never held back.
+        urgent = turn.type == "message" and safety.is_urgent(turn.text)
+        refused = None if urgent else limiter.take(request.client.host if request.client else "unknown")
+        if refused:
+            seconds, message = refused
+            raise HTTPException(429, message, headers={"Retry-After": str(seconds)})
         try:
             return services.run_turn(conversation, turn)
         except LLMError as exc:

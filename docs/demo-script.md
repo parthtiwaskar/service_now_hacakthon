@@ -62,3 +62,4 @@ Point at the panel on the right throughout: it shows which agent has the task (*
 - On a phone, follow "Open it on a phone" in the README and try it before the day.
 - With live services, check `GET /health` and warm them up with two or three questions.
 - With Pinecone on, do not run `scripts/evaluate.py` just before presenting: a full run uses over 100 of the 500 monthly rerank calls.
+- The app accepts 150 messages a day in total and 10 a minute from one address. If heavy rehearsal uses them up, restart the API to start the count again.

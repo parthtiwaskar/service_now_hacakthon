@@ -10,7 +10,8 @@
 | Unauthorised action | Allowlisted tools, per-category preconditions, code-injected identity and recipients |
 | Prompt injection | Student text and policy text are passed as data. Prompts, tool permissions, routing and validation are fixed in code |
 | False approval | No approval status exists, templated result text, blocked-claim check |
-| Sensitive data | No diagnosis field, no uploads, raw chat messages not saved by the backend |
+| Sensitive data | No diagnosis field, no uploads, raw chat messages not saved by the backend. Phone, ID and card numbers, emails, passwords and one-time codes are removed by pattern as the message arrives |
+| Quota abuse | Messages are limited per address per minute and in total per day |
 | Emergency | `safety_screen` uses fixed phrases plus a classifier flag, shows a static message and stops |
 | Cross-student access | Ownership check on every record |
 
