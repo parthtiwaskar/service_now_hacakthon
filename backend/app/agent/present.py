@@ -1,8 +1,8 @@
 """Turns graph state into the student-facing response. All action wording is templated here."""
 from __future__ import annotations
 
-from .. import domain
-from .team import ACTION_DESK, CHECKER, COORDINATOR, agent_name
+from .. import domain, knowledge
+from .team import ACTION_DESK, CHECKER, COORDINATOR, EMAIL_WRITER, agent_name
 
 RESULTS = {
     "troubleshooting_completed": ("Troubleshooting completed", "You told us the connection works now, so no request was created."),
@@ -13,10 +13,17 @@ INFORMATION_HEADLINES = {"sent": "Information emailed", "captured": "Information
                          "sending": "Information ready, sending the email"}
 
 
+EMAIL_HEADLINES = {"sent": "Email sent", "captured": "Email saved in the demo outbox", "failed": "Email not sent",
+                   "sending": "Sending your email"}
+
+
 def result_card(result: dict | None) -> dict | None:
     if not result:
         return None
-    if result["outcome"] == "information_prepared":
+    if result["outcome"] == "email_dispatched":
+        headline = EMAIL_HEADLINES.get(result["delivery"], "Email not sent yet")
+        note = "It goes to a demo inbox. No real office receives it."
+    elif result["outcome"] == "information_prepared":
         headline = INFORMATION_HEADLINES.get(result["delivery"], "Information ready, email not sent yet")
         note = "The same details and source links are in the email."
     else:
@@ -25,8 +32,9 @@ def result_card(result: dict | None) -> dict | None:
         **result,
         "headline": headline,
         "note": note,
-        "status_label": domain.STATUS_LABELS.get(result["status"]) if result["status"] else None,
-        "delivery_label": domain.DELIVERY_LABELS.get(result["delivery"]) if result["delivery"] else None,
+        # "Information emailed" would be the wrong words for a letter; the headline already says where it is
+        "status_label": domain.STATUS_LABELS.get(result["status"]) if result["status"] and result["outcome"] != "email_dispatched" else None,
+        "delivery_label": domain.DELIVERY_LABELS.get(result["delivery"]) if result["delivery"] and result["outcome"] != "email_dispatched" else None,
     }
 
 
@@ -38,8 +46,9 @@ def email_step(delivery: str) -> dict:
 def delivery_update(request: dict, delivery: str) -> dict:
     """The result card and email step again, for a screen that was answered while email was still going out."""
     sent_information = request["kind"] == "information" and delivery == "sent"
+    written = "email_to" in request["details"]
     result = result_card({
-        "outcome": domain.OUTCOME_BY_KIND[request["kind"]], "reference": request["reference"],
+        "outcome": "email_dispatched" if written else domain.OUTCOME_BY_KIND[request["kind"]], "reference": request["reference"],
         "status": "information_sent" if sent_information else request["status"], "delivery": delivery,
     })
     return {"result": result, "step": email_step(delivery)}
@@ -47,6 +56,11 @@ def delivery_update(request: dict, delivery: str) -> dict:
 
 def planned_action(state: dict) -> str:
     category, flags = state["category"], state.get("flags", {})
+    if state.get("intent") == "email":
+        if state.get("phase") == "stopped":
+            return "No action taken."
+        office = knowledge.departments_by_category()[category]["name"]
+        return f"Send your email to the {office}." if state.get("action_result") else "Write the email. It goes only when you press Send."
     if state.get("missing_slots"):
         return "Ask for the missing details."
     if state.get("phase") == "stopped":
@@ -81,6 +95,27 @@ def summary(state: dict) -> dict | None:
     return {"category": domain.CATEGORY_LABELS[category], "details": details, "planned_action": planned_action(state)}
 
 
+def email_progress(state: dict) -> list[dict]:
+    office = knowledge.departments_by_category()[state["category"]]["name"]
+    result = state.get("action_result")
+
+    def step(key: str, agent: str, label: str, status: str, detail: str = "") -> dict:
+        return {"key": key, "label": label, "status": status, "detail": detail, "agent": agent}
+
+    steps = [
+        step("read", COORDINATOR, "Read your request", "done", f"An email to the {office}"),
+        step("write", EMAIL_WRITER, "Write the email", "done", "Greeting and signature from your profile"),
+        step("check", CHECKER, "Check the draft", "done", "No made-up numbers or private details"),
+        step("review", EMAIL_WRITER, "Your review", "done" if result else "waiting",
+             "You pressed Send" if result else "Nothing goes until you press Send"),
+    ]
+    if result:
+        steps.append(step("email", ACTION_DESK, "Send email", **email_step(result["delivery"])))
+    else:
+        steps.append(step("email", ACTION_DESK, "Send email", "pending"))
+    return steps
+
+
 def progress(state: dict) -> list[dict]:
     """What the agent actually did on this task, in student language. Derived only from workflow state."""
 
@@ -94,9 +129,19 @@ def progress(state: dict) -> list[dict]:
     if stop == "urgent":
         return [step("read", "Read your request", "done", "This may be urgent"),
                 step("act", "Take action", "stopped", "Nothing was done. Get help from a person now")]
+    if stop == "cancelled":
+        return [step("read", "Read your request", "done", "You cancelled the email"),
+                step("act", "Take action", "skipped", "Nothing was sent")]
+    if state.get("intent") == "email" and state.get("phase") == "awaiting_email_details" and not stop:
+        ask = "What it should say" if category else "Who it is for and what it says"
+        return [step("read", "Read your request", "done", "An email"),
+                {"key": "details", "label": "Collect details", "status": "waiting", "detail": ask, "agent": EMAIL_WRITER},
+                step("email", "Send email", "pending")]
     if category not in domain.CATEGORY_LABELS:
         return [step("read", "Read your request", "done", "No agent handles this"),
                 step("act", "Take action", "skipped", "No action taken")]
+    if state.get("intent") == "email" and not stop:
+        return email_progress(state)
 
     flags, slots = state.get("flags", {}), state.get("slots", {})
     asked = state.get("intent") == "information" or bool(state.get("side"))
@@ -172,7 +217,8 @@ def response(state: dict) -> dict:
         "reply": {"blocks": blocks},
         "summary": None if urgent else summary(state),
         "progress": progress(state),
-        "agent": COORDINATOR if urgent else agent_name(state.get("category")),
+        "agent": COORDINATOR if urgent else EMAIL_WRITER if state.get("intent") == "email" and not state.get("side")
+        else agent_name(state.get("category")),
         "citations": [c for c in state.get("citations", []) if c["id"] in used],
         "prompt": state.get("prompt", {"type": "none"}),
         "result": result_card(state.get("action_result")),

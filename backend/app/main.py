@@ -11,12 +11,14 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import domain, knowledge, safety
+from .adapters.automation import WEBHOOKS
 from .adapters.llm import LLMError
 from .agent import present
 from .agent.graph import markdown_table
 from .config import Settings, get_settings
 from .limits import TurnLimiter
 from .services import Services
+from .tools import WORKFLOW_BY_TEMPLATE, combined_delivery
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("triage.api")
@@ -61,20 +63,23 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             raise HTTPException(401, "Choose a demo student to continue.")
         return knowledge.students()[student_id]
 
+    def status_label(row: dict, status: str) -> str:
+        if "email_to" in row["details"]:  # an email the student asked for, not "information"
+            return {"prepared": "Email written", "information_sent": "Email sent"}[status]
+        return domain.STATUS_LABELS[status]
+
     def profile(s: dict) -> dict:
         return {k: s[k] for k in ("id", "name", "email", "programme", "semester", "hostel", "room")}
 
     def request_view(row: dict) -> dict:
         messages = store.messages(row["id"])
-        from .tools import combined_delivery
-
         delivery = combined_delivery(messages) if messages else "none"
         return {
             "reference": row["reference"],
             "category": domain.CATEGORY_LABELS[row["category"]],
             "kind": row["kind"],
             "status": row["status"],
-            "status_label": domain.STATUS_LABELS[row["status"]],
+            "status_label": status_label(row, row["status"]),
             "delivery": delivery,
             "delivery_label": domain.DELIVERY_LABELS[delivery],
             "created_at": row["created_at"],
@@ -117,6 +122,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             raise HTTPException(422, "Type a message first.")
         if turn.type == "fix_feedback" and turn.fixed is None:
             raise HTTPException(422, "Say whether the problem is fixed.")
+        if turn.type == "send_email" and not turn.email:
+            raise HTTPException(422, "The email is missing.")
         if turn.type == "leave_form":
             if not turn.form:
                 raise HTTPException(422, "The application form is missing.")
@@ -152,7 +159,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             for k, v in row["details"].items() if k != "citation_ids"
         ]
         timeline = [
-            {"status": e["status"], "label": domain.STATUS_LABELS[e["status"]], "at": e["created_at"],
+            {"status": e["status"], "label": status_label(row, e["status"]), "at": e["created_at"],
              "simulated": e["actor"] == "simulator"}
             for e in store.events(row["id"])
         ]
@@ -190,6 +197,28 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
              "subject": m["payload"]["subject"], "body": m["payload"]["body"], "created_at": m["created_at"]}
             for r in rows for m in store.messages(r["id"])
         ]
+
+    @app.get("/api/emails")
+    def emails(s: dict = Depends(student)):
+        """Every email written for this student, who it was for and what carried it."""
+        n8n = services.providers["automation"] == "n8n"
+        departments = {d["category"]: d for d in knowledge.campus()["departments"]}
+        result = []
+        for m in store.student_messages(s["id"]):
+            office = m["recipient_role"] == "department"
+            sent = m["delivery_status"] == "sent"
+            result.append({
+                "reference": m["reference"],
+                "to_name": departments[m["category"]]["name"] if office else s["name"],
+                "to": departments[m["category"]]["inbox"] if office else s["email"],
+                "subject": m["payload"]["subject"], "body": m["payload"]["body"],
+                "asked_for": m["template"] == "written",
+                "delivery": m["delivery_status"], "delivery_label": domain.DELIVERY_LABELS[m["delivery_status"]],
+                "workflow": WEBHOOKS[WORKFLOW_BY_TEMPLATE.get(m["template"], "student_notification")] if n8n else "",
+                "run": (m["provider_execution_id"] or "") if n8n and sent else "",
+                "created_at": m["created_at"],
+            })
+        return result
 
     def current_chunks() -> list:
         today, chunks = settings.today(), knowledge.load_chunks()

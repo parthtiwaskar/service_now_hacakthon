@@ -24,8 +24,21 @@ export type Citation = {
   issuing_office: string;
 };
 
+export type EmailDraft = { to_name: string; to: string; subject: string; body: string };
+
+export type SentEmail = EmailDraft & {
+  reference: string;
+  asked_for: boolean;
+  delivery: string;
+  delivery_label: string;
+  workflow: string;
+  run: string;
+  created_at: string;
+};
+
 export type Prompt =
   | { type: "none" | "fix_feedback" | "offer_email" }
+  | { type: "email_draft"; draft: EmailDraft }
   | { type: "clarification"; options: string[] }
   | {
       type: "leave_form";

@@ -121,6 +121,7 @@ The model picks a tool with Groq tool calling. Backend code decides whether it m
 | `submit_medical_leave` | `medical_leave` | Form submitted, dates valid, attachment present | none (taken from the validated form) |
 | `email_information` | `exams`, `fees` | Verified answer with citations | topic, citation IDs |
 | `record_troubleshooting_outcome` | `it_wifi` | Student chose "Fixed" | none |
+| `send_email` | all | Student pressed Send on a drafted email | none (the student's own subject and message) |
 
 Rules:
 
@@ -129,6 +130,8 @@ Rules:
 - `student_id`, recipient addresses, reference numbers, status and idempotency key are **injected by code**.
 - A rejected call gets one repair attempt. After that nothing runs and the student is told so.
 - Urgency flags come from fixed rules (for example an exam date within 7 days), not from a model score.
+
+Writing an email runs `understand` → `write_email` (Email writer) → `check_email` (Checker), then waits. Pressing Send goes to `plan_action` → `execute_tool`.
 
 ## 6. Groq usage
 

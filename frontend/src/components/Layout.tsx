@@ -9,6 +9,7 @@ type Health = { providers: { llm: string; automation: string } };
 const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: "/workspace", label: "Workspace", icon: "workspace" },
   { to: "/requests", label: "Tracker", icon: "tracker" },
+  { to: "/emails", label: "Emails", icon: "mail" },
   { to: "/library", label: "Library", icon: "library" },
 ];
 

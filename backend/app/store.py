@@ -270,6 +270,17 @@ class SqlStore:
             row["payload"] = json.loads(row.pop("payload_json"))
         return rows
 
+    def student_messages(self, student_id: str, limit: int = 40) -> list[dict]:
+        """This student's emails, newest first, in one query."""
+        rows = self._run(
+            "SELECT m.*, r.reference, r.category FROM outbound_messages m JOIN requests r ON r.id = m.request_id "
+            "WHERE r.student_id=? ORDER BY m.created_at DESC, m.recipient_role LIMIT ?",
+            (student_id, limit),
+        )
+        for row in rows:
+            row["payload"] = json.loads(row.pop("payload_json"))
+        return rows
+
     # ---- audit
     def audit(self, *, conversation_id: str, request_id: str, step: str, source_ids: list[str] | None = None,
               tool: str = "", outcome: str = "ok", duration_ms: int = 0) -> None:

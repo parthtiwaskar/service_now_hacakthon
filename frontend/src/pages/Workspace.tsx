@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError, type Session } from "../api";
 import AgentPanel, { agentState } from "../components/AgentPanel";
 import AnswerCard from "../components/AnswerCard";
+import EmailComposer from "../components/EmailComposer";
 import Icon, { type IconName } from "../components/Icon";
 import LeaveForm from "../components/LeaveForm";
 import type { DeliveryUpdate, Overview, RequestSummary, TurnResponse } from "../types";
@@ -57,7 +58,7 @@ function Composer({ busy, large, onSend }: { busy: boolean; large: boolean; onSe
             submit();
           }
         }}
-        placeholder={large ? "Describe what you need done, or ask about campus rules…" : "Add a detail or ask a follow-up…"}
+        placeholder={large ? "Describe a task, ask about campus rules, or ask me to write an email…" : "Add a detail or ask a follow-up…"}
         enterKeyHint="send"
         className="block w-full resize-none bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted/70"
       />
@@ -208,7 +209,11 @@ export default function Workspace({ session }: { session: Session }) {
     [key],
   );
 
+  // What the student typed into the open email draft, so a follow-up message keeps it.
+  const edited = useRef<{ subject: string; body: string } | null>(null);
+
   const reset = useCallback(() => {
+    edited.current = null;
     store(EMPTY);
     setError(null);
     setFailed(null);
@@ -255,7 +260,12 @@ export default function Workspace({ session }: { session: Session }) {
     [store],
   );
 
-  const message = (value: string) => send({ type: "message", client_turn_id: turnId(), text: value }, value);
+  const message = (value: string) => {
+    const email = edited.current;
+    edited.current = null;
+    const keep = email && email.subject.trim().length >= 3 && email.body.trim().length >= 10;
+    return send({ type: "message", client_turn_id: turnId(), text: value, ...(keep ? { email } : {}) }, value);
+  };
 
   // Email goes out after the answer arrives, so follow each one until it is sent or has failed.
   const sending = task.entries
@@ -303,6 +313,7 @@ export default function Workspace({ session }: { session: Session }) {
   const response = reply?.role === "assistant" ? reply.response : null;
   // A rejected form adds the student's line without a reply, so keep the form on screen.
   const form = response?.prompt.type === "leave_form" ? response.prompt.form : null;
+  const draft = response?.prompt.type === "email_draft" ? response.prompt.draft : null;
   const lastInput = entries.map((e) => e.role).lastIndexOf("student");
 
   const alert = error && (
@@ -404,6 +415,18 @@ export default function Workspace({ session }: { session: Session }) {
             <Icon name="mail" className="size-4" />
             Email this to me
           </button>
+        )}
+        {draft && (
+          <EmailComposer
+            key={draft.subject + draft.body}
+            draft={draft}
+            busy={busy}
+            onSend={(email) => {
+              edited.current = null;
+              send({ type: "send_email", client_turn_id: turnId(), email }, "Send email");
+            }}
+            onEdit={(email) => (edited.current = email)}
+          />
         )}
         {form && (
           <LeaveForm

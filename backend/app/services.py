@@ -71,6 +71,7 @@ class Services:
                 text=turn.text.strip(),
                 fixed=turn.fixed,
                 form=turn.form.model_dump(mode="json") if turn.form else None,
+                email=turn.email.model_dump() if turn.email else None,
             )
             final = self.graph.invoke(state, context=context, config={"recursion_limit": 40})
             response = present.response(final)

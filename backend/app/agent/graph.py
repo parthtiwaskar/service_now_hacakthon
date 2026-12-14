@@ -18,7 +18,8 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
-from .. import domain, knowledge, safety
+from .. import domain, emails, knowledge, safety
+from ..adapters.llm import LLMError
 from ..adapters.retriever import tokenize
 from ..tools import ToolRejected, allowed_tools, validate_call
 from .team import SPECIALISTS
@@ -61,6 +62,7 @@ class TriageState(TypedDict, total=False):
     answer_blocks: list
     citations: list
     leave: dict
+    email: dict
     planned_action: dict | None
     action_result: dict | None
     stop_reason: str | None
@@ -74,10 +76,11 @@ TRANSIENT = ("dense_hits", "sparse_hits", "fused", "ranked", "draft", "route", "
 
 @dataclass
 class TurnContext:
-    event: str  # message | fix_feedback | leave_form | email_request
+    event: str  # message | fix_feedback | leave_form | email_request | send_email
     text: str = ""
     fixed: bool | None = None
     form: dict | None = None
+    email: dict | None = None
 
 
 @dataclass
@@ -98,7 +101,7 @@ def fresh_issue(state: dict) -> dict:
     return {
         "category": None, "slots": {}, "missing_slots": [], "flags": {}, "issue_seq": state.get("issue_seq", 0) + 1,
         "clarification_rounds": 0, "retrieval_retries": 0, "verification_retries": 0, "evidence_ids": [],
-        "evidence_verdict": "", "answer": None, "answer_blocks": [], "citations": [], "leave": {},
+        "evidence_verdict": "", "answer": None, "answer_blocks": [], "citations": [], "leave": {}, "email": {},
         "planned_action": None, "facts": {}, "query": "", "other_categories": [], "intent": "action",
     }
 
@@ -250,6 +253,9 @@ def build_graph(deps: Deps, corpus):
                 }
                 flags["form_valid"] = True
                 return base | {"flags": flags, "leave": leave, "route": "plan_action"}
+        if ctx.event == "send_email" and phase == "awaiting_email" and ctx.email:
+            flags["email_confirmed"] = True
+            return base | {"flags": flags, "email": ctx.email, "route": "plan_action"}
         offered = state.get("intent") == "information" or state.get("category") == "fees"
         if ctx.event == "email_request" and offered and state.get("answer") and not flags.get("email_requested"):
             flags["email_requested"] = True
@@ -270,6 +276,16 @@ def build_graph(deps: Deps, corpus):
             return {"stop_reason": "urgent", "route": "safe_stop"}
         category = result["category"]
         intent = result.get("intent") if result.get("intent") in domain.INTENTS else "action"
+        if phase == "awaiting_email_details":
+            if emails.says_cancel(ctx.text):
+                return {"stop_reason": "cancelled", "route": "safe_stop"}
+            if not emails.asks_question(ctx.text):
+                earlier = "" if emails.wants_email(ctx.text) else state["email"]["request"]
+                return email_request(state, ctx.text, category, earlier)
+        if phase == "awaiting_email" and (handled := review_draft(state, ctx, student, category)):
+            return handled
+        if emails.wants_email(ctx.text):
+            return email_request(state, ctx.text, category)
         if phase == "awaiting_fix_feedback" and result.get("fixed") is not None:
             return {"flags": state["flags"] | {"fixed": result["fixed"]}, "route": "plan_action"}
         if phase in ("awaiting_fix_feedback", "awaiting_leave_form") and category == state["category"] and intent == "information":
@@ -302,6 +318,58 @@ def build_graph(deps: Deps, corpus):
         missing = [s for s in domain.REQUIRED_SLOTS[category] if slots.get(s) is None]
         return update | {"category": category, "intent": "action", "slots": slots, "missing_slots": missing,
                          "other_categories": others, "route": "specialist"}
+
+    def email_request(state, text, guess, earlier=""):
+        """A request to write an email: draft it, or ask for whatever is still missing."""
+        request = f"{earlier}\n{text}" if earlier else text
+        only_office = bool(earlier) and emails.is_office_answer(text)
+        if only_office:
+            office = emails.chosen_office(text)
+        else:
+            office = (state.get("category") if earlier else None) or emails.named_office(text)
+        about = emails.says_what_about(earlier if only_office else request)
+        if not office and about and guess in domain.CATEGORY_LABELS:
+            office = guess
+        update = {"clarification_rounds": state.get("clarification_rounds", 0)} if earlier else fresh_issue(state)
+        update |= {"intent": "email", "category": office, "email": {"request": request}}
+        if office and about:
+            return update | {"route": "write_email"}
+        if update["clarification_rounds"] >= MAX_CLARIFICATIONS:
+            return update | {"stop_reason": "unclear", "route": "safe_stop"}
+        departments = knowledge.departments_by_category()
+        names = [d["name"] for d in departments.values()]
+        listed = f"the {', '.join(names[:-1])} or {names[-1]}"
+        if office:
+            question = f"What should the email to the {departments[office]['name']} say? One short line is enough."
+        elif about:
+            question = f"Which office should it go to? I can write to {listed}."
+        else:
+            question = f"Sure. Who is it for, and what should it say? I can write to {listed}."
+        return update | {"clarification_rounds": update["clarification_rounds"] + 1, "phase": "awaiting_email_details",
+                         "blocks": [text_block(question)],
+                         "prompt": {"type": "clarification", "options": [] if office else names}, "route": "end"}
+
+    def review_draft(state, ctx, student, category):
+        """A message typed while a draft is on screen. None means it is about something else."""
+        if emails.says_cancel(ctx.text):
+            return {"stop_reason": "cancelled", "route": "safe_stop"}
+        edited = ctx.email and {"subject": ctx.email["subject"], "body": emails.paragraphs_of(ctx.email["body"], student)}
+        keep = {"email": edited or state["email"]}  # what the student typed into the draft stays
+        if emails.says_send(ctx.text) or emails.only_acknowledges(ctx.text):  # typing is not enough: sending is the button
+            return keep | {"blocks": [text_block("Check the email below, then press Send email.")],
+                           "prompt": email_prompt(state | keep), "route": "end"}
+        if not emails.about_this_draft(ctx.text):
+            if emails.wants_email(ctx.text):
+                return None
+            if emails.asks_question(ctx.text):
+                if category != state["category"]:
+                    return None
+                # answer it and keep the draft
+                return keep | {"side": "awaiting_email", "retrieval_retries": 0, "verification_retries": 0,
+                               "route": "specialist"}
+            if category not in (state["category"], "out_of_scope") and not emails.wants_change(ctx.text):
+                return None
+        return keep | {"route": "write_email"}
 
     def ask_clarification(state, ctx):
         rounds = state.get("clarification_rounds", 0) + 1
@@ -497,6 +565,47 @@ def build_graph(deps: Deps, corpus):
                 "removed_claims": removed,
                 "citations": [citation(chunks[i]) for i in dict.fromkeys(cited)], "route": "plan_action"}
 
+    # ---------------- emails the student asks for
+
+    def email_prompt(state):
+        department = knowledge.departments_by_category()[state["category"]]
+        student = knowledge.students()[state["student_id"]]
+        return {"type": "email_draft", "draft": {
+            "to_name": department["name"], "to": department["inbox"], "subject": state["email"]["subject"],
+            "body": emails.full_body(state["email"]["body"], department["name"], student)}}
+
+    def write_email(state, ctx):
+        office = knowledge.departments_by_category()[state["category"]]["name"]
+        email = state.get("email") or {}
+        previous = email if "body" in email else None
+        request = email.get("request") or ctx.text
+        try:
+            draft = deps.llm.draft_email(request=request, office=office, category=state["category"], previous=previous)
+        except LLMError as exc:  # a plain draft the student can edit is better than an error
+            log.warning("email draft made without the model: %s", exc)
+            draft = previous or emails.template_draft(request, state["category"])
+        return {"draft": draft}
+
+    def check_email(state, ctx):
+        email = state.get("email") or {}
+        previous = email if "body" in email else None
+        request = email.get("request") or ctx.text
+        source = " ".join([request, ctx.text, *([previous["subject"], previous["body"]] if previous else [])])
+        draft = emails.check_draft(state["draft"], source, state["category"])
+        if previous:
+            said = "I changed the email." if draft else "I could not make that change safely, so the email is as it was."
+            draft = draft or previous
+        else:
+            said = "I wrote this email for you."
+            # the plain draft repeats the student's words, so it is checked like any other
+            draft = draft or emails.check_draft(emails.template_draft(request, state["category"]), source, state["category"])
+            if not draft:
+                draft = emails.plain_draft(state["category"])
+                said = "I can't write that something is approved, so this asks about its status instead."
+        return {"email": draft, "phase": "awaiting_email",
+                "blocks": [text_block(f"{said} Read it, change anything you like, then press Send email.")],
+                "prompt": email_prompt(state | {"email": draft})}
+
     # ---------------- action
 
     def leave_prompt(student):
@@ -504,12 +613,22 @@ def build_graph(deps: Deps, corpus):
         return {"type": "leave_form", "form": {"courses": student["courses"], "attachment": rules["attachment"], "max_days": rules["max_days"]}}
 
     def pending_prompt(state):
+        if state["side"] == "awaiting_email":
+            return email_prompt(state)
         if state["side"] == "awaiting_leave_form":
             return leave_prompt(knowledge.students()[state["student_id"]])
         return {"type": "fix_feedback"}
 
     def plan_action(state, ctx):
         category, flags = state["category"], state.get("flags", {})
+        if state.get("intent") == "email" and not state.get("side"):
+            # the student pressed Send: the words are theirs now, so no model touches them again
+            try:
+                validate_call(state, "send_email", state["email"])
+            except ToolRejected as exc:
+                log.warning("tool call rejected: %s", exc)
+                return {"stop_reason": "action_rejected", "route": "safe_stop"}
+            return {"planned_action": {"tool": "send_email", "args": state["email"]}, "route": "execute_tool"}
         if state.get("side"):
             return {"phase": state["side"], "prompt": pending_prompt(state), "route": "end"}
         if state.get("intent") == "information" and not flags.get("email_requested"):
@@ -551,6 +670,7 @@ def build_graph(deps: Deps, corpus):
             "unverified": "I could not confirm an answer against the source documents, so I have not taken any action.",
             "unavailable": "I cannot check the policy documents right now, so I have not taken any action. Please try again shortly.",
             "action_rejected": "I could not safely complete that action, so nothing was submitted.",
+            "cancelled": "Okay, I have not sent anything.",
         }
         blocks = [text_block(messages[reason], kind="notice")]
         if state.get("side") and reason != "urgent":
@@ -603,6 +723,8 @@ def build_graph(deps: Deps, corpus):
         ("coordinator", "safety_screen", "safety_screen", safety_screen),
         ("coordinator", "understand", "understand", understand),
         ("checker", "checker", "verify_citations", verify_citations),
+        ("email_writer", "write_email", "write_email", write_email),
+        ("checker", "check_email", "check_email", check_email),
         ("action_desk", "plan_action", "plan_action", plan_action),
         ("action_desk", "execute_tool", "execute_tool", execute_tool),
         ("coordinator", "safe_stop", "safe_stop", safe_stop),
@@ -622,8 +744,10 @@ def build_graph(deps: Deps, corpus):
     graph.add_conditional_edges(
         "understand",
         lambda s: specialist_of(s) if s["route"] == "specialist" else (END if s["route"] == "end" else s["route"]),
-        [*specialists, "plan_action", "safe_stop", END],
+        [*specialists, "write_email", "plan_action", "safe_stop", END],
     )
+    graph.add_edge("write_email", "check_email")
+    graph.add_edge("check_email", END)
     graph.add_conditional_edges("checker", lambda s: specialist_of(s) if s["route"] == "revise" else s["route"],
                                 [*specialists, "plan_action", "safe_stop"])
     routed("plan_action", ["execute_tool", "safe_stop", "end"])

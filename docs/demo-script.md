@@ -44,7 +44,18 @@ Point at the panel on the right throughout: it shows which agent has the task (*
 | `Can I get duty leave for a hackathon?` | Attendance rules |
 | `How do I reset my campus password?` | Numbered steps |
 
-## 6. It knows when to stop
+## 6. Write an email (about 60 s)
+
+1. Type `Write an email to the hostel office about the leaking tap in my room`.
+2. Watch it being written. Point out **To** (chosen by code) and the signature from the student's profile.
+3. Type `make it shorter`, or edit a word in the box. Then press **Send email**.
+4. Open **Emails**. Point out the n8n workflow name and run number, then show the message in the Mailtrap inbox.
+
+The **Emails** page also lists the automatic ones: the ticket notification, the receipt and the timetable.
+
+To show it asking for what is missing, type just `mail`, pick an office, then type `the fan in my room is not working`.
+
+## 7. It knows when to stop
 
 | Type | Shows |
 |---|---|

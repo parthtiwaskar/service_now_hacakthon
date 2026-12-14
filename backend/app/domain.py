@@ -69,6 +69,8 @@ SLOT_LABELS = {
     "leave_to": "Last day",
     "courses": "Courses",
     "attachment": "Attachment",
+    "email_to": "To",
+    "subject": "Subject",
 }
 
 STATUS_FLOW = {
@@ -184,6 +186,20 @@ class NoArgs(StrictModel):
     pass
 
 
+class EmailDraft(StrictModel):
+    """An email as the student sends it. The recipient is not part of it: code picks that."""
+
+    subject: str = Field(min_length=3, max_length=150)
+    body: str = Field(min_length=10, max_length=2000)
+
+    @field_validator("subject", "body")
+    @classmethod
+    def _cleaned(cls, value: str, info):
+        cleaned = safety.redact(value).strip()
+        # one line for the subject, so nothing can be smuggled into the mail headers
+        return " ".join(cleaned.split()) if info.field_name == "subject" else cleaned
+
+
 class LeaveForm(StrictModel):
     leave_from: date
     leave_to: date
@@ -213,11 +229,12 @@ class LeaveForm(StrictModel):
 
 
 class TurnRequest(StrictModel):
-    type: Literal["message", "fix_feedback", "leave_form", "email_request"]
+    type: Literal["message", "fix_feedback", "leave_form", "email_request", "send_email"]
     client_turn_id: str = Field(min_length=8, max_length=64)
     text: str = Field(default="", max_length=1000)
     fixed: bool | None = None
     form: LeaveForm | None = None
+    email: EmailDraft | None = None
 
     @field_validator("text")
     @classmethod

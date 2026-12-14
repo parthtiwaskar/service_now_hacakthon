@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from .. import domain
 from ..tools import TOOLS
 
-COORDINATOR, CHECKER, ACTION_DESK = "Coordinator", "Checker", "Action desk"
+COORDINATOR, CHECKER, ACTION_DESK, EMAIL_WRITER = "Coordinator", "Checker", "Action desk", "Email writer"
 
 
 @dataclass(frozen=True)

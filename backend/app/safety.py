@@ -69,10 +69,14 @@ def is_urgent(text: str) -> bool:
     return any(re.search(p, text, re.I) for p in URGENT_PATTERNS)
 
 
+def claims_approval(sentence: str) -> bool:
+    return bool(_APPROVAL.search(sentence)) and not _NEGATION.search(sentence)
+
+
 def is_blocked_claim(sentence: str, category: str) -> bool:
     """Reject statements that report an approval or offer a diagnosis."""
     if category != "medical_leave":
         return False
     if _DIAGNOSIS.search(sentence):
         return True
-    return bool(_APPROVAL.search(sentence)) and not _NEGATION.search(sentence)
+    return claims_approval(sentence)

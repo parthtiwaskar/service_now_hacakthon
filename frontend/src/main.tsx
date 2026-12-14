@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { loadSession, saveSession, type Session } from "./api";
 import Layout from "./components/Layout";
 import "./index.css";
+import Emails from "./pages/Emails";
 import Landing from "./pages/Landing";
 import Library from "./pages/Library";
 import Policy from "./pages/Policy";
@@ -28,6 +29,7 @@ function App() {
           <Route path="/workspace" element={guard(<Workspace key={session?.student.id} session={session!} />)} />
           <Route path="/requests" element={guard(<Requests />)} />
           <Route path="/requests/:reference" element={guard(<RequestDetail />)} />
+          <Route path="/emails" element={guard(<Emails />)} />
           <Route path="/library" element={guard(<Library />)} />
           <Route path="/policies/:docId/:version" element={<Policy />} />
           <Route path="*" element={<Navigate to={session ? "/workspace" : "/"} replace />} />

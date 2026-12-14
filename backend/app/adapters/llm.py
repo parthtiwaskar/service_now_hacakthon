@@ -11,7 +11,7 @@ import time
 
 import httpx
 
-from .. import domain, knowledge
+from .. import domain, emails, knowledge
 from ..knowledge import Chunk
 from .retriever import tokenize
 
@@ -212,6 +212,16 @@ class MockLLM:
             steps += [{"text": m[1], "citation_ids": [chunk.id]} for l in lines if (m := re.match(r"\d+\.\s+(.*)", l))]
         return {"sentences": sentences, "steps": steps, "limits": ""}
 
+    def draft_email(self, *, request: str, office: str, category: str, previous: dict | None = None) -> dict:
+        if not previous:
+            return emails.template_draft(request, category)
+        if "short" in request.lower():
+            return previous | {"body": re.split(r"(?<=[.!?])\s+", previous["body"])[0]}
+        if emails.about_this_draft(request) or emails.wants_change(request):
+            return previous
+        detail = request.strip().rstrip(".")
+        return previous | {"body": f"{previous['body']} {detail[:1].upper()}{detail[1:]}."}
+
     def check_support(self, claims: list[dict], chunks: dict[str, Chunk]) -> list[bool]:
         results = []
         for claim in claims:
@@ -381,6 +391,19 @@ class GroqLLM:
         supported = data["supported"]
         # A wrong-length reply verifies nothing.
         return supported if len(supported) == len(claims) else [False] * len(claims)
+
+    def draft_email(self, *, request: str, office: str, category: str, previous: dict | None = None) -> dict:
+        system = (
+            "Write a very short, polite email from a student to a campus office. Return a subject and the body paragraphs only: "
+            "no greeting, no thanks or sign-off, no name or ID, because those are added for you. Say only what the request says: "
+            "add no detail, cause, effect, date, number, name, promise or claim that something is approved. Two or three plain "
+            "sentences in respectful English, even if the request is in another language."
+            + (" current_draft is your earlier draft. The request is a change to make, or a detail to add to it: "
+               "apply it and keep everything else." if previous else "")
+        )
+        return self._json(self.settings.groq_model_main, system,
+                          {"office": office, "request": request, "current_draft": previous}, "email_draft",
+                          _obj({"subject": {"type": "string"}, "body": {"type": "string"}}))
 
     def choose_tool(self, context: dict, tools: list[str]) -> tuple[str, dict]:
         from ..tools import TOOLS

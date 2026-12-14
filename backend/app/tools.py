@@ -34,8 +34,14 @@ TOOLS = {
         Tool("create_facilities_request", "Submit a demo hostel maintenance request.", ("hostel",), domain.FacilitiesArgs),
         Tool("submit_medical_leave", "Submit the validated demo medical leave application.", ("medical_leave",), domain.NoArgs),
         Tool("email_information", "Email the cited information to the student.", tuple(domain.CATEGORY_LABELS), domain.EmailInfoArgs),
+        Tool("send_email", "Send the email the student checked to a campus office.", tuple(domain.CATEGORY_LABELS), domain.EmailDraft),
     ]
 }
+
+
+# which workflow carries each kind of message; anything else is a note to the student
+WORKFLOW_BY_TEMPLATE = {"new_request": "request_action", "written": "request_action", "status": "status_followup"}
+FOOTER = "\n\n--\nSynthetic demo message from the fictional Aurelia Institute of Technology. No real office received this."
 
 
 class ToolRejected(Exception):
@@ -49,6 +55,8 @@ def allowed_tools(state: dict) -> list[str]:
     slots = state.get("slots", {})
     complete = all(slots.get(s) is not None for s in domain.REQUIRED_SLOTS.get(category, []))
     verified = bool(state.get("answer"))
+    if state.get("intent") == "email":  # only the student's Send button leads here
+        return ["send_email"] if category in domain.CATEGORY_LABELS and flags.get("email_confirmed") else []
     if state.get("intent") == "information":  # a question can only ever lead to an optional email
         return ["email_information"] if verified and flags.get("email_requested") else []
     if category == "it_wifi" and flags.get("troubleshooting_shown") and complete:
@@ -106,8 +114,10 @@ class ToolRunner:
 
         student = knowledge.students()[state["student_id"]]
         department = knowledge.departments_by_category()[category]
-        kind = "information" if name == "email_information" else domain.KIND_BY_CATEGORY[category]
-        if name == "submit_medical_leave":
+        kind = "information" if name in ("email_information", "send_email") else domain.KIND_BY_CATEGORY[category]
+        if name == "send_email":
+            details = {"email_to": department["name"], "subject": parsed.subject}
+        elif name == "submit_medical_leave":
             details = dict(state["leave"])
         elif name == "create_facilities_request":
             details = parsed.model_dump() | {"description": state["slots"]["description"]}
@@ -117,9 +127,10 @@ class ToolRunner:
             details = parsed.model_dump()
 
         status = domain.STATUS_FLOW[kind][0]
+        written = [parsed.body] if name == "send_email" else []
         request, _ = self.store.create_request(
-            idempotency_key=_key(state["conversation_id"], state.get("issue_seq", 1), name, details),
-            reference_prefix="INFO" if kind == "information" else domain.REFERENCE_PREFIX[category],
+            idempotency_key=_key(state["conversation_id"], state.get("issue_seq", 1), name, details, *written),
+            reference_prefix="MAIL" if written else "INFO" if kind == "information" else domain.REFERENCE_PREFIX[category],
             year=self.settings.today().year,
             student_id=student["id"],
             conversation_id=state["conversation_id"],
@@ -130,14 +141,18 @@ class ToolRunner:
             details=details,
         )
 
-        if kind == "information":
+        if name == "send_email":
+            subject = f"[DEMO] {parsed.subject.removeprefix('[DEMO]').strip()}"
+            self._store_message(request, "department", "written", student, subject, parsed.body + FOOTER)
+        elif kind == "information":
             self._queue(request, "student", "information", student, state)
         else:
             self._queue(request, "department", "new_request", student, state)
             self._queue(request, "student", "receipt", student, state)
         delivery = self.dispatch(request)
         status = self.store.get_request(request["reference"], student["id"])["status"]
-        return {"outcome": domain.OUTCOME_BY_KIND[kind], "reference": request["reference"], "status": status, "delivery": delivery}
+        outcome = "email_dispatched" if name == "send_email" else domain.OUTCOME_BY_KIND[kind]
+        return {"outcome": outcome, "reference": request["reference"], "status": status, "delivery": delivery}
 
     # ---- email
 
@@ -150,8 +165,11 @@ class ToolRunner:
         return address
 
     def _queue(self, request: dict, role: str, template: str, student: dict, state: dict | None, status: str = "") -> None:
-        key = _key(request["id"], role, template, status)
         subject, body = render_email(request, template, student, state, status or request["status"], self.settings)
+        self._store_message(request, role, template, student, subject, body, status)
+
+    def _store_message(self, request: dict, role: str, template: str, student: dict, subject: str, body: str, status: str = "") -> None:
+        key = _key(request["id"], role, template, status)
         department = knowledge.departments_by_category()[request["category"]]
         payload = {
             "event": {"new_request": "request.submitted", "status": "status.changed"}.get(template, "student.notification"),
@@ -185,7 +203,7 @@ class ToolRunner:
     def _deliver(self, request: dict, messages: list[dict]) -> None:
         try:
             for message in messages:
-                workflow = {"new_request": "request_action", "status": "status_followup"}.get(message["template"], "student_notification")
+                workflow = WORKFLOW_BY_TEMPLATE.get(message["template"], "student_notification")
                 try:
                     result = self.automation.send(workflow, message["payload"])
                     self.store.finish_message(message["id"], result.status, result.execution_id)
@@ -221,7 +239,6 @@ def combined_delivery(messages: list[dict]) -> str:
 def render_email(request: dict, template: str, student: dict, state: dict | None, status: str, settings) -> tuple[str, str]:
     category = domain.CATEGORY_LABELS[request["category"]]
     reference = request["reference"]
-    footer = "\n\n--\nSynthetic demo message from the fictional Aurelia Institute of Technology. No real office received this."
     details = "\n".join(
         f"{domain.SLOT_LABELS.get(k, k)}: {', '.join(v) if isinstance(v, list) else domain.display_value(k, v)}"
         for k, v in request["details"].items()
@@ -253,4 +270,4 @@ def render_email(request: dict, template: str, student: dict, state: dict | None
         ]
         subject = f"[DEMO] {category} information {reference}"
         body = f"Hello {student['name']},\n\n" + "\n".join(lines) + "\n\nSources:\n" + "\n".join(sources)
-    return subject, body + footer
+    return subject, body + FOOTER
